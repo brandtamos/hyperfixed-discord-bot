@@ -1,5 +1,5 @@
 async function getFlightWx(type, airport) {
-  url = `https://aviationweather.gov/api/data/${type}?ids=${airport}&format=raw`;
+  const url = `https://aviationweather.gov/api/data/${type}?ids=${encodeURIComponent(airport)}&format=raw`;
   const response = await fetch(url);
 
   if (!response.ok) {
@@ -19,14 +19,19 @@ async function wx(type, msg) {
 
   if (!airport) {
     response = 'I need an ICAO airport code to give you a ' + type.toUpperCase() + '.';
-  } else if (airport.length !== 4) {
+  } else if (!/^[A-Za-z]{4}$/.test(airport)) {
     response = 'Incorrect airport code, use ICAO code (4 letters).';
   } else {
-    const data = await getFlightWx(type, airport.toLowerCase());
-    if (data.length < 1) {
-      response = `\`${airport}\` is not a valid ICAO airport code, or the API does not know about it.`;
-    } else {
-      response = `\`\`\`${data}\`\`\``;
+    try {
+      const data = await getFlightWx(type, airport.toLowerCase());
+      if (!data || data.length < 1) {
+        response = `\`${airport}\` is not a valid ICAO airport code, or the API does not know about it.`;
+      } else {
+        response = `\`\`\`${data}\`\`\``;
+      }
+    } catch (err) {
+      console.error('Weather lookup failed:', err);
+      response = 'Sorry, the weather service is unavailable right now. Try again later.';
     }
   }
 
