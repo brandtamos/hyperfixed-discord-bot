@@ -1,0 +1,115 @@
+const HOME_MOD_ROLE = '500';
+
+let mockLogin = async () => {};
+jest.mock('discord.js', () => {
+    const handlers = {};
+    const client = {
+        user: { id: 'bot' },
+        channels: { cache: new Map(), fetch: jest.fn() },
+        on: jest.fn((event, handler) => { handlers[event] = handler; }),
+        once: jest.fn(),
+        login: jest.fn(() => mockLogin()),
+        destroy: jest.fn().mockResolvedValue(undefined),
+    };
+    return {
+        Client: jest.fn(options => Object.assign(client, { options, handlers })),
+        GatewayIntentBits: {},
+        Partials: { Message: 'Message', Channel: 'Channel', Reaction: 'Reaction', User: 'User' },
+        Options: { cacheWithLimits: jest.fn() },
+        ThreadAutoArchiveDuration: {},
+    };
+});
+jest.mock('node-persist', () => ({
+    init: jest.fn().mockResolvedValue(undefined),
+    getItem: jest.fn().mockResolvedValue(undefined),
+    setItem: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock('./sentience', () => ({ botSay: jest.fn(), botReact: jest.fn() }));
+
+const { Client } = require('discord.js');
+require('./index');
+const client = Client.mock.results[0].value;
+const sentience = require('./sentience');
+
+const roles = (...list) => {
+    const cache = new Map(list.map(([id, name]) => [id, { id, name }]));
+    cache.find = test => [...cache.values()].find(test);
+    return { cache };
+};
+
+function message(content, { memberRoles = [] } = {}) {
+    return {
+        content,
+        author: { bot: false, id: 'someone' },
+        member: { roles: roles(...memberRoles) },
+        guild: { id: 'guild' },
+        channel: { send: jest.fn().mockResolvedValue({}) },
+        reply: jest.fn().mockResolvedValue({}),
+    };
+}
+const receive = msg => client.handlers.messageCreate(msg);
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+describe('index.js security', () => {
+    beforeEach(() => {
+        jest.spyOn(console, 'log').mockImplementation(() => {});
+        jest.spyOn(console, 'error').mockImplementation(() => {});
+        sentience.botSay.mockClear();
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    describe('MOD commands', () => {
+        it('should work for the MOD role', async () => {
+            await receive(message('!botsay general hi', { memberRoles: [[HOME_MOD_ROLE, 'MOD']] }));
+            expect(sentience.botSay).toHaveBeenCalledTimes(1);
+        });
+
+        it('should still work when the small member cache drops the author on the way', async () => {
+            const msg = message('!botsay general 5 km', { memberRoles: [[HOME_MOD_ROLE, 'MOD']] });
+            const done = receive(msg);
+            msg.member = null;
+            await done;
+            expect(sentience.botSay).toHaveBeenCalledTimes(1);
+        });
+
+        it('should not work without the role', async () => {
+            await receive(message('!botsay general hi'));
+            expect(sentience.botSay).not.toHaveBeenCalled();
+        });
+
+        it('should tell a MOD that a command failed, and survive when even that is refused', async () => {
+            const msg = message('!botsay general hi', { memberRoles: [[HOME_MOD_ROLE, 'MOD']] });
+            msg.reply.mockRejectedValue(new Error('Missing Permissions'));
+            sentience.botSay.mockRejectedValueOnce(new Error('Missing Permissions'));
+            await expect(receive(msg)).resolves.toBeUndefined();
+            expect(msg.reply).toHaveBeenCalledWith(expect.stringContaining('did not work'));
+        });
+    });
+
+    it.each(['5 km', '!time', '!help', '!secretmenu', 'weezer'])('should survive a refused answer to "%s"', async content => {
+        const msg = message(content);
+        msg.channel.send.mockRejectedValue(new Error('Missing Permissions'));
+        await expect(receive(msg)).resolves.toBeUndefined();
+        expect(msg.channel.send).toHaveBeenCalled();
+    });
+
+    describe('staying alive', () => {
+        const exit = () => jest.spyOn(process, 'exit').mockImplementation(() => {});
+
+        it('should log an error of the connection and a forgotten promise, not stop on them', () => {
+            client.handlers.error(new Error('ECONNRESET'));
+            expect(process.listenerCount('unhandledRejection')).toBe(1);
+            process.emit('unhandledRejection', new Error('Missing Permissions'));
+            expect(console.error).toHaveBeenCalledTimes(2);
+        });
+
+        it('should end with an error when it can not log in, so that it gets restarted', async () => {
+            const stop = exit();
+            mockLogin = async () => { throw new Error('An invalid token was provided.'); };
+            jest.isolateModules(() => require('./index'));
+            await settle();
+            expect(stop).toHaveBeenCalledWith(1);
+            process.removeAllListeners('unhandledRejection');
+        });
+    });
+});

@@ -1,3 +1,5 @@
+'use strict';
+
 const { Client, GatewayIntentBits, messageLink, Partials, Options } = require('discord.js');
 
 //discord.js cache config. use this to keep virtual memory from ballooning out of control
@@ -97,6 +99,10 @@ const wordToCorrectionMap = new Map([
     ['skateboard', 'skamtbord']
   ]);
 
+//one failed request to Discord must never take the bot down
+client.on('error', error => console.error('Discord client error:', error));
+process.on('unhandledRejection', error => console.error('Unhandled rejection:', error));
+
 /**
  * Initializes the bot's persistent storage and loads existing commands
  * @async
@@ -124,15 +130,34 @@ client.on("messageCreate", async msg => {
     // ignore messages from bots, including self
     if (msg.author.bot) return;
 
+    // checked before the first await, because the small member cache may drop the author while we wait
+    const isMod = userIsMod(msg);
+
+    try {
+        await handleMessage(msg, isMod);
+    } catch (error) {
+        console.error('Failed to handle a message:', error);
+        // a MOD should know that a command failed, but this answer can fail for the same reason
+        if (isMod) await msg.reply('Sorry, that did not work. The reason is in my log.').catch(() => {});
+    }
+});
+
+/**
+ * Runs everything a message asks for
+ * @async
+ * @param {import('discord.js').Message} msg - Discord message object
+ * @param {boolean} isMod - Whether the author may use the MOD commands
+ */
+async function handleMessage(msg, isMod){
     /*
      * catches any units setup for conversion through 
      * conversion.js and converts them
      */
-    convertUnits(msg);
+    await convertUnits(msg);
 
     const command = msg.content.split(/\s+/)[0].toLowerCase();
 
-    commands.checkForCommand(msg, command);
+    await commands.checkForCommand(msg, command);
 
     // track usage of recognized built-in commands
     if(BUILTIN_COMMANDS.has(command)){
@@ -148,101 +173,76 @@ client.on("messageCreate", async msg => {
 
     switch(command){
         case "!help":
-            postHelp(msg);
+            await postHelp(msg);
             break;
         case "!secretmenu":
-            postSecretMenu(msg);
+            await postSecretMenu(msg);
             break;
         case "!bullyleaderboard":
-            bully.getLeaderboard(msg);
+            await bully.getLeaderboard(msg);
             break;
         case "!time":
-            timezone.now(msg);
+            await timezone.now(msg);
             break;
         case "!addcommand":
-            if(userIsMod(msg)) await commands.addCommand(msg, commands.CommandType.STANDARD);
+            if(isMod) await commands.addCommand(msg, commands.CommandType.STANDARD);
             break;
         case "!removecommand":
-            if(userIsMod(msg)) await commands.removeCommand(msg, commands.CommandType.STANDARD);
+            if(isMod) await commands.removeCommand(msg, commands.CommandType.STANDARD);
             break;
         case "!addsecretmenucommand":
-            if(userIsMod(msg)) await commands.addCommand(msg, commands.CommandType.SECRETMENU);
+            if(isMod) await commands.addCommand(msg, commands.CommandType.SECRETMENU);
             break;
         case "!removesecretmenucommand":
-            if(userIsMod(msg)) await commands.removeCommand(msg, commands.CommandType.SECRETMENU);
+            if(isMod) await commands.removeCommand(msg, commands.CommandType.SECRETMENU);
             break;
         case "!addthread":
-            if(userIsMod(msg)) await threads.add(msg);
+            if(isMod) await threads.add(msg);
             break;
         case "!removethread":
-            if(userIsMod(msg)) await threads.remove(msg);
+            if(isMod) await threads.remove(msg);
             break;
         case "!threads":
-            threads.list(msg);
+            await threads.list(msg);
             break;
         case "!dryaddrole":
-            if(userIsMod(msg)) {
-                role = roletoall.getRoleFromCommand(msg);
-                await roletoall.addRoleToAllCommand(msg, role, false);
-            }
+            if(isMod) await roletoall.addRoleToAllCommand(msg, roletoall.getRoleFromCommand(msg), false);
             break;
         case "!addrole":
-            if(userIsMod(msg)) {
-                role = roletoall.getRoleFromCommand(msg);
-                await roletoall.addRoleToAllCommand(msg, role, true);
-            }
+            if(isMod) await roletoall.addRoleToAllCommand(msg, roletoall.getRoleFromCommand(msg), true);
             break;
         case "!dryremoverole":
-            if(userIsMod(msg)) {
-                role = roletoall.getRoleFromCommand(msg);
-                await roletoall.removeRoleFromAllCommand(msg, role, false);
-            }
+            if(isMod) await roletoall.removeRoleFromAllCommand(msg, roletoall.getRoleFromCommand(msg), false);
             break;
         case "!removerole":
-            if(userIsMod(msg)) {
-                role = roletoall.getRoleFromCommand(msg);
-                await roletoall.removeRoleFromAllCommand(msg, role, true);
-            }
+            if(isMod) await roletoall.removeRoleFromAllCommand(msg, roletoall.getRoleFromCommand(msg), true);
             break;
         case "!usersworole":
-            if(userIsMod(msg)) {
-                role = roletoall.getRoleFromCommand(msg);
-                await roletoall.listUsersWithoutRoleCommand(msg, role); 
-            }
+            if(isMod) await roletoall.listUsersWithoutRoleCommand(msg, roletoall.getRoleFromCommand(msg));
             break;
         case "!botsay":
-            if(userIsMod(msg)){
-                sentience.botSay(msg, client);
-            }
+            if(isMod) await sentience.botSay(msg, client);
             break;
         case "!botreact":
-            if(userIsMod(msg)){
-                sentience.botReact(msg, client);
-            }
+            if(isMod) await sentience.botReact(msg, client);
             break;
         case "!pickbigdog":
-            if(userIsMod(msg)){
-                bigDogOfTheWeek.pickRandomMember(msg);
-            }
+            if(isMod) await bigDogOfTheWeek.pickRandomMember(msg);
             break;
         case "!setbigdog":
-            if(userIsMod(msg)){
-                bigDogOfTheWeek.setBigDog(msg);
-            }
+            if(isMod) await bigDogOfTheWeek.setBigDog(msg);
             break;
         case "!bigdog":
-            bigDogOfTheWeek.getCurrentBigDog(msg);
+            await bigDogOfTheWeek.getCurrentBigDog(msg);
             break;
         case "!commandstats":
-            if(userIsMod(msg)){
-                msg.channel.send(stats.formatStats());
-            }
+            if(isMod) await msg.channel.send(stats.formatStats());
             break;
         case "!metar":
-            flightWx.wx("metar", msg);
+            await flightWx.wx("metar", msg);
             break;
         case "!taf":
-            flightWx.wx("taf", msg);
+            await flightWx.wx("taf", msg);
             break;
         default:
             break;
@@ -254,15 +254,15 @@ client.on("messageCreate", async msg => {
         correctionResponse += `*${wordToCorrectionMap.get(match[1].toLowerCase())}\n`;
     }
     if(correctionResponse){
-        msg.channel.send(correctionResponse)
+        await msg.channel.send(correctionResponse)
     }
-});
+}
 
 /**
  * Displays help message with all available commands including custom ones
  * @param {import('discord.js').Message} msg - Discord message object
  */
-function postHelp(msg){
+async function postHelp(msg){
     let response = '`!help` - display this message\n' +
         '`!time` - show the current time in Hyperfixed population centers\n'+
         '`!threads` - shows all bookmarked threads on the server\n'+
@@ -275,14 +275,14 @@ function postHelp(msg){
         let newHelpLine = "`" + command.command + "` - " + command.description + "\n";
         response = response + newHelpLine;
     });
-    msg.channel.send(response);
+    await msg.channel.send(response);
 }
 
 /**
  * Displays the secret menu commands
  * @param {import('discord.js').Message} msg - Discord message object
  */
-function postSecretMenu(msg){
+async function postSecretMenu(msg){
 
     let response = '`!bully` - use this any time brandtamos is bullied\n' +
         '`!bullyleaderboard` - show the current bullying leaderboard\n' +
@@ -299,7 +299,7 @@ function postSecretMenu(msg){
     });
 
     if (response.length > 0) {
-        msg.channel.send(response);
+        await msg.channel.send(response);
     }
 }
 
@@ -312,17 +312,17 @@ function userIsMod(msg){
     return msg.member.roles.cache.find(r => r.name === "MOD")
 }
 
-function convertUnits(msg){
+async function convertUnits(msg){
   try {
     const messageText = msg.content;
     const responseMessage = conversion.make(messageText);
 
     if(responseMessage.length > 0) {
-      msg.channel.send(responseMessage);
+      await msg.channel.send(responseMessage);
     }
   }
   catch(error) {
-    console.error('Unit conversion failed');
+    console.error('Unit conversion failed:', error);
     return;
   }
 }
@@ -405,7 +405,7 @@ if (EMOJI_TO_ROLES.size !== 0) {
 
 client.login(process.env.BOT_TOKEN).catch(err => {
     console.error(err);
-    process.exit();
+    process.exit(1);
 });
 
 process.on("exit",  () => {
