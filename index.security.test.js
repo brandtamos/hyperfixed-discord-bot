@@ -24,6 +24,7 @@ jest.mock('node-persist', () => ({
     getItem: jest.fn().mockResolvedValue(undefined),
     setItem: jest.fn().mockResolvedValue(undefined),
 }));
+jest.mock('./emojiToRoles.js', () => ({ EMOJI_TO_ROLES: new Map([['post', new Map([['pronoun_they', 'role-they']])]]) }), { virtual: true });
 jest.mock('./sentience', () => ({ botSay: jest.fn(), botReact: jest.fn() }));
 
 const { Client } = require('discord.js');
@@ -57,6 +58,10 @@ describe('index.js security', () => {
         sentience.botSay.mockClear();
     });
     afterEach(() => jest.restoreAllMocks());
+
+    it('should hear about removed reactions of members it has not seen since the start', () => {
+        expect(client.options.partials).toContain('User');
+    });
 
     describe('MOD commands', () => {
         it('should work for the MOD role', async () => {
@@ -110,6 +115,37 @@ describe('index.js security', () => {
             await settle();
             expect(stop).toHaveBeenCalledWith(1);
             process.removeAllListeners('unhandledRejection');
+        });
+    });
+
+    describe('reaction roles', () => {
+        function reaction(messageId, emoji, member) {
+            return {
+                partial: true,
+                fetch: jest.fn().mockResolvedValue({}),
+                emoji: { name: emoji },
+                message: { id: messageId, guild: { members: { fetch: jest.fn(async () => { if (!member) throw new Error('Unknown Member'); return member; }) } } },
+            };
+        }
+        const member = () => ({ user: { tag: 'alex' }, roles: { add: jest.fn().mockResolvedValue({}), remove: jest.fn().mockResolvedValue({}) } });
+
+        it('should give and take the role', async () => {
+            const alex = member();
+            await client.handlers.messageReactionAdd(reaction('post', 'pronoun_they', alex), { id: 'alex' });
+            expect(alex.roles.add).toHaveBeenCalledWith('role-they');
+            await client.handlers.messageReactionRemove(reaction('post', 'pronoun_they', alex), { id: 'alex' });
+            expect(alex.roles.remove).toHaveBeenCalledWith('role-they');
+        });
+
+        it.each(['messageReactionAdd', 'messageReactionRemove'])('should survive a %s from someone who left the server', async event => {
+            await expect(client.handlers[event](reaction('post', 'pronoun_they', null), { id: 'gone' })).resolves.toBeUndefined();
+        });
+
+        it('should ask Discord nothing about reactions on other messages', async () => {
+            const other = reaction('other', 'pronoun_they', member());
+            await client.handlers.messageReactionAdd(other, { id: 'alex' });
+            expect(other.fetch).not.toHaveBeenCalled();
+            expect(other.message.guild.members.fetch).not.toHaveBeenCalled();
         });
     });
 });

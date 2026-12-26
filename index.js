@@ -14,7 +14,8 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds,
     GatewayIntentBits.MessageContent,
     GatewayIntentBits.GuildMembers,
     GatewayIntentBits.GuildMessageReactions],
-    partials: [Partials.Message, Partials.Channel, Partials.Reaction],
+    //without Partials.User, a removed reaction is ignored when the bot has not seen that user since it started
+    partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User],
 
     //makecache options set hard limits on cache sizes
     makeCache: Options.cacheWithLimits({
@@ -327,74 +328,39 @@ async function convertUnits(msg){
   }
 }
 
+/**
+ * Gives or takes the role that belongs to a reaction on one of our tracked messages
+ * @async
+ * @param {import('discord.js').MessageReaction} reaction
+ * @param {import('discord.js').User} user
+ * @param {'add'|'remove'} action
+ */
+async function changeReactionRole(reaction, user, action){
+    // message ID and emoji name are always there, also when the bot does not have the message in its cache
+    const roleId = EMOJI_TO_ROLES.get(reaction.message.id)?.get(reaction.emoji.name);
+    if (!roleId) return;
+
+    try {
+        const member = await reaction.message.guild.members.fetch(user.id);
+        await member.roles[action](roleId);
+        console.log(`${member.user.tag} ${action} ${reaction.emoji.name}`);
+    } catch (error) {
+        console.error(`Failed to ${action} the role for ${reaction.emoji.name}:`, error);
+    }
+}
+
 //read message reactions
-client.on('messageReactionAdd', async (reaction, user) => {
-    // Handle partials
-    if (reaction.partial) {
-        try {
-            await reaction.fetch();
-        } catch (error) {
-            console.error('Failed to fetch reaction:', error);
-            return;
-        }
-    }
+client.on('messageReactionAdd', (reaction, user) => changeReactionRole(reaction, user, 'add'));
+client.on('messageReactionRemove', (reaction, user) => changeReactionRole(reaction, user, 'remove'));
 
-  if (EMOJI_TO_ROLES.size !== 0) {
-      if (EMOJI_TO_ROLES.has(reaction.message.id)) {
-        const emojiToRoleMap = EMOJI_TO_ROLES.get(reaction.message.id);
-
-        console.log(`${user.tag} added ${reaction.emoji.name}`);
-
-        if(emojiToRoleMap.has(reaction.emoji.name)){
-          let roleId = emojiToRoleMap.get(reaction.emoji.name);
-
-          const guild = reaction.message.guild;
-          const member = await guild.members.fetch(user.id);
-
-          await member.roles.add(roleId).catch(console.error);
-        }
-      }
-    }
-});
-
-client.on('messageReactionRemove', async (reaction, user) => {
-    if (reaction.partial) {
-        try {
-            await reaction.fetch();
-        } catch (error) {
-            console.error('Failed to fetch reaction:', error);
-            return;
-        }
-    }
-
-   if (EMOJI_TO_ROLES.size !== 0) {
-       if (EMOJI_TO_ROLES.has(reaction.message.id)) {
-         const emojiToRoleMap = EMOJI_TO_ROLES.get(reaction.message.id);
-         
-         console.log(`${user.tag} removed ${reaction.emoji.name}`);
-
-         if(emojiToRoleMap.has(reaction.emoji.name)){
-           let roleId = emojiToRoleMap.get(reaction.emoji.name);
-
-           const guild = reaction.message.guild;
-           const member = await guild.members.fetch(user.id);
-
-           await member.roles.remove(roleId).catch(console.error);
-         }
-       }
-     }
-});
-
-//setting up posts to track reactions on
+//check at startup that the posts to track reactions on can be found
 if (EMOJI_TO_ROLES.size !== 0) {
   client.once('ready', async () => {
-    const channel = await client.channels.fetch(REACTION_CHANNEL_ID);
-    const trackedMessages = [];
-    for (const [messageId, emojiToRoleMap] of EMOJI_TO_ROLES) {
+    for (const messageId of EMOJI_TO_ROLES.keys()) {
       try {
+        const channel = await client.channels.fetch(REACTION_CHANNEL_ID);
         const trackedMessage = await channel.messages.fetch(messageId); 
         console.log(`Tracking reactions on message: ${trackedMessage.id}`)
-        trackedMessages.push(trackedMessage);
       } catch (err) {
         console.error(`Failed to fetch message ${messageId}:`, err.message); 
       }
