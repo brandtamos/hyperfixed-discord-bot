@@ -95,11 +95,17 @@ describe('index.js security', () => {
         });
     });
 
-    it.each(['5 km', '!time', '!help', '!secretmenu', 'weezer'])('should survive a refused answer to "%s"', async content => {
+    it.each(['5 km', '!time', '!help', '!secretmenu', '!bullyleaderboard', 'weezer'])('should survive a refused answer to "%s"', async content => {
         const msg = message(content);
         msg.channel.send.mockRejectedValue(new Error('Missing Permissions'));
         await expect(receive(msg)).resolves.toBeUndefined();
         expect(msg.channel.send).toHaveBeenCalled();
+    });
+
+    it.each(['1m '.repeat(666), 'blimp '.repeat(333)])('should not answer a wall of units or corrections', async content => {
+        const msg = message(content);
+        await receive(msg);
+        expect(msg.channel.send).not.toHaveBeenCalled();
     });
 
     describe('staying alive', () => {

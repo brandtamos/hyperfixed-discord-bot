@@ -1,4 +1,5 @@
 const storage = require('node-persist');
+const { sendLong } = require('./send.js');
 
 //async start functions
 const start = async function(){
@@ -84,7 +85,7 @@ async function getLeaderboard(msg){
 
         //handle an empty leaderboard
         if (typeof storedLeaderboard == 'undefined'){
-            msg.channel.send('Nobody has bullied yet!');
+            await msg.channel.send('Nobody has bullied yet!');
             return;
         }
 
@@ -95,7 +96,7 @@ async function getLeaderboard(msg){
             responseMessage = responseMessage + '`' + element.userName + '`: `' + element.bullyCount + '`\n';
         });
 
-        msg.channel.send(responseMessage);
+        await sendLong(msg.channel, responseMessage);
     }
     catch(error){
         console.error(error);

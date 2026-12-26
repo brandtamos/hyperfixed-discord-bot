@@ -7,7 +7,6 @@ const MESSAGE_CACHE_SIZE = 50;
 const MEMBER_CACHE_SIZE = 200;
 const SWEEP_INTERVAL = 3600;
 const MESSAGE_LIFETIME = 1800;
-const MAX_MESSAGE_LENGTH = 2000;
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessages,
@@ -61,6 +60,7 @@ const bigDogOfTheWeek = require('./bigDogOfTheWeek.js');
 const flightWx = require('./flightwx.js');
 const stats = require('./stats.js');
 const modReminders = require('./modReminders.js');
+const { MAX_MESSAGE_LENGTH, sendLong } = require('./send.js');
 
 const REACTION_CHANNEL_ID = process.env.REACTION_CHANNEL_ID;
 
@@ -240,7 +240,7 @@ async function handleMessage(msg, isMod){
             await bigDogOfTheWeek.getCurrentBigDog(msg);
             break;
         case "!commandstats":
-            if(isMod) await msg.channel.send(stats.formatStats());
+            if(isMod) await sendLong(msg.channel, stats.formatStats());
             break;
         case "!metar":
             await flightWx.wx("metar", msg);
@@ -257,8 +257,19 @@ async function handleMessage(msg, isMod){
     for(const match of msg.content.matchAll(regex)){
         correctionResponse += `*${wordToCorrectionMap.get(match[1].toLowerCase())}\n`;
     }
-    if(correctionResponse){
-        await msg.channel.send(correctionResponse)
+    await autoReply(msg, correctionResponse);
+}
+
+/**
+ * Answers a message that did not ask for an answer. One message in is at most one message out,
+ * so a wall of units or corrections that does not fit gets no answer at all.
+ * @async
+ * @param {import('discord.js').Message} msg - Discord message object
+ * @param {string} text - The answer, may be empty
+ */
+async function autoReply(msg, text){
+    if(text.length > 0 && text.length <= MAX_MESSAGE_LENGTH){
+        await msg.channel.send(text);
     }
 }
 
@@ -279,7 +290,7 @@ async function postHelp(msg){
         let newHelpLine = "`" + command.command + "` - " + command.description + "\n";
         response = response + newHelpLine;
     });
-    await msg.channel.send(response);
+    await sendLong(msg.channel, response);
 }
 
 /**
@@ -295,16 +306,9 @@ async function postSecretMenu(msg){
     let secretMenuCommands = commands.getSecretMenuCommands();
     secretMenuCommands.forEach((command) => {
         let newSecretMenuLine = "`" + command.command + "` - " + command.description + "\n";
-        if ((response.length + newSecretMenuLine.length) >= MAX_MESSAGE_LENGTH) {
-            msg.channel.send(response);
-            response = '';
-        }
         response = response + newSecretMenuLine;
     });
-
-    if (response.length > 0) {
-        await msg.channel.send(response);
-    }
+    await sendLong(msg.channel, response);
 }
 
 /**
@@ -321,9 +325,7 @@ async function convertUnits(msg){
     const messageText = msg.content;
     const responseMessage = conversion.make(messageText);
 
-    if(responseMessage.length > 0) {
-      await msg.channel.send(responseMessage);
-    }
+    await autoReply(msg, responseMessage);
   }
   catch(error) {
     console.error('Unit conversion failed:', error);
