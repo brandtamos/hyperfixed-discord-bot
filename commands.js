@@ -1,5 +1,8 @@
+'use strict';
+
 const storage = require('./storage.js');
 const stats = require('./stats.js');
+const { sendLong } = require('./send.js');
 
 let commandList = [];
 let secretMenuCommandList = [];
@@ -12,38 +15,59 @@ const CommandType = Object.freeze({
 //async start functions
 const start = async function(){
     //load help commands into memory on app start
-    let storedCommands = await storage.get("storedCommands");
-    if (typeof storedCommands != 'undefined'){
-        commandList = storedCommands;
-    }
+    commandList = await storage.get("storedCommands") ?? [];
 
     //load secret menu items into memory
-    let secretMenuCommands = await storage.get("storedSecretMenuCommands");
-    if (typeof secretMenuCommands != 'undefined'){
-        secretMenuCommandList = secretMenuCommands;
+    secretMenuCommandList = await storage.get("storedSecretMenuCommands") ?? [];
+}
+// stays rejected when loading fails, so that no change can replace a list we could not read
+const ready = start();
+ready.catch(error => console.error('Failed to load the custom commands:', error));
+
+/** Stores a changed list. When that fails the change is gone from memory too, not only after the next restart. */
+async function store(commandType, list){
+    try {
+        await storage.set(commandType === CommandType.SECRETMENU ? "storedSecretMenuCommands" : "storedCommands", list);
+    } catch (error) {
+        await start();
+        throw error;
     }
 }
-start();
-
 
 /**
  * Checks if a command exists in storage and executes it
+ * @async
  * @param {import('discord.js').Message} msg - Discord message object
  * @param {string} command - The command to check for
  */
-function checkForCommand(msg, command){
-    let commandObject = commandList.find(commandObj => commandObj.command == command);
-    if(commandObject){
-        stats.recordCommand(command);
-        msg.channel.send(commandObject.commandText);
-        return;
-    }
+async function checkForCommand(msg, command){
+    const commandObject = commandList.find(commandObj => commandObj.command == command)
+        ?? secretMenuCommandList.find(commandObj => commandObj.command == command);
 
-    commandObject = secretMenuCommandList.find(commandObj => commandObj.command == command);
     if(commandObject){
         stats.recordCommand(command);
-        msg.channel.send(commandObject.commandText);
+        await sendLong(msg.channel, commandObject.commandText);
     }
+}
+
+/**
+ * Reads "!addcommand name description | output".
+ * Everything after the first | is output, so the output may contain more of them.
+ * A name of more than 100 characters is a mistake, and would not fit in our answers.
+ * @param {string} content - The whole message
+ * @returns {{command: string, description: string, commandText: string}|null} null when a part is missing
+ */
+function parseNewCommand(content){
+    const match = content.match(/^\S+\s+([^\s|]{1,100})\s([^|]*)\|([\s\S]*)$/);
+    if(!match || !match[3].trim()){
+        return null;
+    }
+    const name = match[1].toLowerCase();
+    return {
+        command: name.startsWith('!') ? name : "!" + name,
+        description: match[2].trim(),
+        commandText: match[3].trim()
+    };
 }
 
 /**
@@ -53,65 +77,23 @@ function checkForCommand(msg, command){
  * @returns {Promise<void>}
  */
 async function addCommand(msg, commandType){
-    try{
-        if(!msg.content.includes("|")){
-            msg.reply("Sorry, I didn't understand that! Make sure your request is formatted in the form of:\n`!addcommand commmandName commandDescription | commandOutput`");
-            return;
-        }
-        let splitMessage = msg.content.split(" ");
-        let newCommand = splitMessage[1].toLowerCase();
-        if(newCommand.charAt(0) != '!'){
-            newCommand = "!" + newCommand;
-        }
+    await ready;
 
-        //trim off commands to get just the text we need
-        splitMessage.shift();
-        splitMessage.shift();
-
-
-        let rejoinedText = splitMessage.join(" ");
-        let commandDescription = rejoinedText.split("|")[0];
-        let commandText = rejoinedText.split("|")[1];
-        let commandObject = {
-            command: newCommand,
-            description: commandDescription,
-            commandText: commandText
-        };
-
-        let commandExists = false;
-        switch(commandType){
-            case CommandType.STANDARD:
-                commandExists = commandList.some(command => command.command == newCommand);
-                break;
-            case CommandType.SECRETMENU:
-                commandExists = secretMenuCommandList.some(command => command.command == newCommand);
-                break;
-            default:
-                break;
-        }
-
-        if(commandExists){
-            msg.reply("Command `" + newCommand + "` already exists.");
-        }
-        else{
-            switch(commandType){
-                case CommandType.STANDARD:
-                    commandList.push(commandObject);
-                    await storage.set("storedCommands", commandList);
-                    break;
-                case CommandType.SECRETMENU:
-                    secretMenuCommandList.push(commandObject);
-                    await storage.set("storedSecretMenuCommands", secretMenuCommandList);
-                    break;
-                default:
-                    break;
-            }
-            msg.reply("Command `" + newCommand + "` has been successfully added!");
-        }
+    const commandObject = parseNewCommand(msg.content);
+    if(!commandObject){
+        await msg.reply("Sorry, I didn't understand that! Make sure your request is formatted in the form of:\n`!addcommand commmandName commandDescription | commandOutput`");
+        return;
     }
-    catch(error){
-        msg.reply("I'm sorry, something went wrong trying to add a new command!");
+
+    const list = commandType === CommandType.SECRETMENU ? secretMenuCommandList : commandList;
+    if(list.some(command => command.command == commandObject.command)){
+        await msg.reply("Command `" + commandObject.command + "` already exists.");
+        return;
     }
+
+    list.push(commandObject);
+    await store(commandType, list);
+    await msg.reply("Command `" + commandObject.command + "` has been successfully added!");
 }
 
 /**
@@ -121,27 +103,28 @@ async function addCommand(msg, commandType){
  * @returns {Promise<void>}
  */
 async function removeCommand(msg, commandType){
-    let commandToRemove = msg.content.split(" ")[1].toLowerCase();
+    await ready;
+
+    // only spaces separate here: older versions of the bot stored names with a line break in them
+    let commandToRemove = msg.content.split(/ +/)[1]?.trim().toLowerCase();
+    if(!commandToRemove){
+        await msg.reply("Tell me which command to remove, for example `!removecommand !gamer`.");
+        return;
+    }
     if(commandToRemove.charAt(0) != '!'){
         commandToRemove = "!" + commandToRemove;
     }
 
-    switch(commandType){
-        case CommandType.STANDARD:
-                let modifiedCommandList = commandList.filter(commandObj => commandObj.command != commandToRemove);
-                commandList = modifiedCommandList;
-                await storage.set("storedCommands", commandList);
-            break;
-        case CommandType.SECRETMENU:
-            let modifiedSecretMenuCommandList = secretMenuCommandList.filter(commandObj => commandObj.command != commandToRemove);
-            secretMenuCommandList = modifiedSecretMenuCommandList;
-            await storage.set("storedSecretMenuCommands", secretMenuCommandList);
-            break;
-        default:
-            break;
+    const list = commandType === CommandType.SECRETMENU ? secretMenuCommandList : commandList;
+    const position = list.findIndex(commandObj => commandObj.command == commandToRemove);
+    if(position === -1){
+        await msg.reply("There is no command `" + commandToRemove + "`.");
+        return;
     }
 
-    msg.reply("Command " + commandToRemove +  " has been removed!");
+    list.splice(position, 1);
+    await store(commandType, list);
+    await msg.reply("Command " + commandToRemove +  " has been removed!");
 }
 
 function getStandardCommands(){
