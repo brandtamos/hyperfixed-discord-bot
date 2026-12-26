@@ -250,7 +250,7 @@ User: This package weighs 2.5 kg
 Bot: 2.5 kg = 5.51 lb
 
 User: I need 500 grams of flour
-Bot: 500 g = 17.5 oz
+Bot: 500 g = 17.64 oz
 
 User: The baby weighs 8 pounds
 Bot: 8 lb = 3.63 kg
@@ -260,6 +260,23 @@ Bot: 8 lb = 3.63 kg
 - **Temperature**: °F ↔ °C (supports variations: F, f, C, c, fahrenheit, celsius)
 - **Distance**: km ↔ mi, m ↔ ft, cm ↔ in (supports full words: kilometers, miles, meters, feet, etc.)
 - **Weight**: kg ↔ lb, g ↔ oz (supports full words: kilograms, pounds, grams, ounces)
+- **Speed**: km/h ↔ mph
+
+### Number Formats
+
+Countries write numbers differently, so the bot accepts all of these:
+
+| Written | Read as |
+|---|---|
+| `40,000`, `40.000`, `40 000`, `40'000`, `40k` followed by a space | 40000 |
+| `1,234.5`, `1.234,5` | 1234.5 |
+| `1.5`, `1,5`, `1 1/2` | 1.5 |
+| `1,250`, `1.250` | 1250 or 1.25, the bot answers with both |
+
+```
+User: The trip is 1.250 km
+Bot: 1.25 km = 0.78 mi, or 1250 km = 776.71 mi
+```
 
 ## Thread Management Examples
 
