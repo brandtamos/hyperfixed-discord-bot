@@ -1,9 +1,4 @@
-const storage = require('node-persist');
-
-const start = async function(){
-  await storage.init({dir: 'storage'});
-}
-start();
+const storage = require('./storage.js');
 
 const memberCache = {
     userNames: null,
@@ -46,13 +41,13 @@ async function setBigDog(msg){
     const bigDogExpires = (Math.floor(Date.now())) + (7 * 24 * 60 * 60 * 1000); 
 
     let bigDogObj = {bigDogName: bigDogName, bigDogExpires: bigDogExpires};
-    await storage.setItem('bigDogOfTheWeek', bigDogObj);
+    await storage.set('bigDogOfTheWeek', bigDogObj);
 
     msg.channel.send(bigDogName + ' is Big Dog of the Week');
 }
 
 async function getCurrentBigDog(msg){
-    const currentBigDog = await storage.getItem('bigDogOfTheWeek');
+    const currentBigDog = await storage.get('bigDogOfTheWeek');
     if (typeof currentBigDog == 'undefined'){
         msg.channel.send('There is not currently a Big Dog of the Week');
     }

@@ -48,7 +48,7 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds,
 });
 
 require('dotenv').config();
-const storage = require('node-persist');
+const storage = require('./storage.js');
 const bully = require('./bully.js');
 const threads = require('./threads.js');
 const timezone = require('./timezone.js');
@@ -108,18 +108,6 @@ client.on('error', error => console.error('Discord client error:', error));
 process.on('unhandledRejection', error => console.error('Unhandled rejection:', error));
 
 /**
- * Initializes the bot's persistent storage and loads existing commands
- * @async
- * @function
- * @returns {Promise<void>}
- */
-const start = async function(){
-    await storage.init({dir: 'storage'});
-
-}
-start();
-
-/**
  * Checks if a command matches the bully pattern (!*ully)
  * @param {string} command - The command to check
  * @returns {boolean} True if command matches bully pattern
@@ -170,7 +158,8 @@ async function handleMessage(msg, isMod){
 
     if(isBullyCommand(command)){
         // switch doesn't deal well with wildcard matching so first check for a *ully command
-        stats.recordCommand(command);
+        // counted under one name: there are far too many letters to count each variant
+        stats.recordCommand("!*ully");
         await bully.bullyHasHappened(msg, command);
         return;
     }
@@ -379,10 +368,15 @@ client.login(process.env.BOT_TOKEN).catch(err => {
     process.exit(1);
 });
 
-process.on("exit",  () => {
-    console.log('destroying bot client');
-    client.destroy();
-});
+//let the changes in progress reach the disk first
+for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.once(signal, async () => {
+        console.log('destroying bot client');
+        await client.destroy();
+        await storage.idle();
+        process.exit(0);
+    });
+}
 
 
 

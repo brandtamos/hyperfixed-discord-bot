@@ -95,7 +95,7 @@ describe('index.js security', () => {
         });
     });
 
-    it.each(['5 km', '!time', '!help', '!secretmenu', '!bullyleaderboard', 'weezer'])('should survive a refused answer to "%s"', async content => {
+    it.each(['5 km', '!time', '!help', '!secretmenu', '!bully', '!bullyleaderboard', 'weezer'])('should survive a refused answer to "%s"', async content => {
         const msg = message(content);
         msg.channel.send.mockRejectedValue(new Error('Missing Permissions'));
         await expect(receive(msg)).resolves.toBeUndefined();
@@ -108,6 +108,15 @@ describe('index.js security', () => {
         expect(msg.channel.send).not.toHaveBeenCalled();
     });
 
+    it('should count all variants of !bully under one name', async () => {
+        const stats = require('./stats').getStats();
+        const before = stats['!*ully'] ?? 0;
+        await receive(message('!wully'));
+        await receive(message('!żully'));
+        expect(stats['!*ully']).toBe(before + 2);
+        expect(Object.keys(stats)).not.toContain('!wully');
+    });
+
     describe('staying alive', () => {
         const exit = () => jest.spyOn(process, 'exit').mockImplementation(() => {});
 
@@ -116,6 +125,21 @@ describe('index.js security', () => {
             expect(process.listenerCount('unhandledRejection')).toBe(1);
             process.emit('unhandledRejection', new Error('Missing Permissions'));
             expect(console.error).toHaveBeenCalledTimes(2);
+        });
+
+        it.each(['SIGTERM', 'SIGINT'])('should have every change on disk before it stops on %s', async signal => {
+            const stop = exit();
+            let finishWrite;
+            require('node-persist').setItem.mockImplementationOnce(() => new Promise(resolve => { finishWrite = resolve; }));
+            const change = require('./storage').set('v', 1);
+            process.emit(signal);
+            await settle();
+            expect(client.destroy).toHaveBeenCalled();
+            expect(stop).not.toHaveBeenCalled();
+            finishWrite();
+            await change;
+            await settle();
+            expect(stop).toHaveBeenCalledWith(0);
         });
 
         it('should end with an error when it can not log in, so that it gets restarted', async () => {

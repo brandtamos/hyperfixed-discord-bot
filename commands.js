@@ -1,4 +1,4 @@
-const storage = require('node-persist');
+const storage = require('./storage.js');
 const stats = require('./stats.js');
 
 let commandList = [];
@@ -11,16 +11,14 @@ const CommandType = Object.freeze({
 
 //async start functions
 const start = async function(){
-  await storage.init({dir: 'storage'});
-
     //load help commands into memory on app start
-    let storedCommands = await storage.getItem("storedCommands");
+    let storedCommands = await storage.get("storedCommands");
     if (typeof storedCommands != 'undefined'){
         commandList = storedCommands;
     }
 
     //load secret menu items into memory
-    let secretMenuCommands = await storage.getItem("storedSecretMenuCommands");
+    let secretMenuCommands = await storage.get("storedSecretMenuCommands");
     if (typeof secretMenuCommands != 'undefined'){
         secretMenuCommandList = secretMenuCommands;
     }
@@ -99,11 +97,11 @@ async function addCommand(msg, commandType){
             switch(commandType){
                 case CommandType.STANDARD:
                     commandList.push(commandObject);
-                    await storage.setItem("storedCommands", commandList);
+                    await storage.set("storedCommands", commandList);
                     break;
                 case CommandType.SECRETMENU:
                     secretMenuCommandList.push(commandObject);
-                    await storage.setItem("storedSecretMenuCommands", secretMenuCommandList);
+                    await storage.set("storedSecretMenuCommands", secretMenuCommandList);
                     break;
                 default:
                     break;
@@ -132,12 +130,12 @@ async function removeCommand(msg, commandType){
         case CommandType.STANDARD:
                 let modifiedCommandList = commandList.filter(commandObj => commandObj.command != commandToRemove);
                 commandList = modifiedCommandList;
-                await storage.setItem("storedCommands", commandList);
+                await storage.set("storedCommands", commandList);
             break;
         case CommandType.SECRETMENU:
             let modifiedSecretMenuCommandList = secretMenuCommandList.filter(commandObj => commandObj.command != commandToRemove);
             secretMenuCommandList = modifiedSecretMenuCommandList;
-            await storage.setItem("storedSecretMenuCommands", secretMenuCommandList);
+            await storage.set("storedSecretMenuCommands", secretMenuCommandList);
             break;
         default:
             break;

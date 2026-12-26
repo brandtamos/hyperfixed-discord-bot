@@ -53,4 +53,25 @@ describe('threadsManager', () => {
         const threads = threadsManager.getThreads();
         expect(threads).toEqual([thread1, thread2]);
     });
+
+    test('should not lose the stored threads when one is added before they are loaded', async () => {
+        jest.resetModules();
+        const slowStorage = require('node-persist');
+        slowStorage.getItem.mockImplementation(() => new Promise(resolve => setTimeout(resolve, 20, [{ threadID: '1', description: 'old' }])));
+        const freshManager = require('./threadsManager');
+        await freshManager.addThread({ threadID: '2', description: 'new' });
+        expect(freshManager.getThreads().map(t => t.threadID)).toEqual(['1', '2']);
+    });
+
+    test('should forget a change that could not be stored', async () => {
+        const onDisk = [{ threadID: '123', description: 'Test Thread' }];
+        storage.getItem.mockImplementation(async () => structuredClone(onDisk));
+        await threadsManager.loadThreads();
+        storage.setItem.mockRejectedValue(new Error('ENOSPC: no space left on device, write'));
+        await expect(threadsManager.addThread({ threadID: '456', description: 'x' })).rejects.toThrow('ENOSPC');
+        expect(threadsManager.getThreads()).toEqual(onDisk);
+        await expect(threadsManager.removeThread('123')).rejects.toThrow('ENOSPC');
+        expect(threadsManager.getThreads()).toEqual(onDisk);
+        storage.setItem.mockResolvedValue(undefined);
+    });
 });
