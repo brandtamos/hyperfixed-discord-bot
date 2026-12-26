@@ -7,6 +7,8 @@ The bot requires the following environment variables to be set in your `.env` fi
 ```yaml
 BOT_TOKEN: <string>           # Discord bot token from Discord Developer Portal
 MOD_ROLE_ID: <string>         # Role whose members may use the MOD commands
+MODREMINDERS_CHANNEL_ID: <string>         # Optional: channel with the reminders
+MODREMINDER_RESPONSE_CHANNEL_ID: <string> # Optional: channel where they are posted
 REACTION_CHANNEL_ID: <string> # Channel ID where pronoun reactions are monitored
 PRONOUN_REACTION_POST_ID: <string> # Specific message ID for pronoun role reactions
 
@@ -31,6 +33,10 @@ ROLE_PRONOUN_ANY: <string>    # Discord role ID for Any pronouns
 - **Description**: Discord role ID of the "MOD" role. The bot goes by this ID and not by the name, because anyone can make a role called "MOD" in a server of their own
 - **Also**: The bot only answers in the server that has this role
 - **How to get**: Server Settings → Roles → Right-click role → "Copy ID"
+
+#### `MODREMINDERS_CHANNEL_ID` and `MODREMINDER_RESPONSE_CHANNEL_ID`
+- **Required**: No (leave both empty for no reminders)
+- **Description**: The bot reads messages like `12-25 Christmas` or `2024-12-25 First Christmas` in the first channel. On that day, at 11:00 UTC, it posts them in the second channel
 
 #### `REACTION_CHANNEL_ID` 
 - **Required**: Yes (if using pronoun roles)
@@ -79,6 +85,8 @@ ROLE_PRONOUN_ANY=523456789012345678
 **Pronoun Roles**: Leave `REACTION_CHANNEL_ID` and `PRONOUN_REACTION_POST_ID` empty to disable reaction-based role assignment.
 
 **Custom Commands**: Cannot be disabled, but only users with the MOD role (`MOD_ROLE_ID`) can create them.
+
+**Mod reminders**: Leave `MODREMINDERS_CHANNEL_ID` and `MODREMINDER_RESPONSE_CHANNEL_ID` empty.
 
 **Bully Tracking**: Cannot be disabled, but users can simply not use the commands.
 

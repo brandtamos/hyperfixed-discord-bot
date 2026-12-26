@@ -407,17 +407,22 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 
 
 client.once('ready', async () => {
-  const reminderChannel = await client.channels.fetch(process.env.MODREMINDERS_CHANNEL_ID);
-  const responseChannel = await client.channels.fetch(process.env.MODREMINDER_RESPONSE_CHANNEL_ID);
-  
+  const { MODREMINDERS_CHANNEL_ID, MODREMINDER_RESPONSE_CHANNEL_ID } = process.env;
+  if (!MODREMINDERS_CHANNEL_ID || !MODREMINDER_RESPONSE_CHANNEL_ID) {
+    console.log('MODREMINDERS_CHANNEL_ID and MODREMINDER_RESPONSE_CHANNEL_ID are not both set, so there are no mod reminders.');
+    return;
+  }
+
   async function loop() {
-    let now = new Date();
-    modReminders.loop(reminderChannel, responseChannel);
-    now = new Date();                  // allow for time passing
-    let delay = 60000 - (now % 60000);     
-    setTimeout(loop, delay);
+    try {
+      const reminderChannel = await client.channels.fetch(MODREMINDERS_CHANNEL_ID);
+      const responseChannel = await client.channels.fetch(MODREMINDER_RESPONSE_CHANNEL_ID);
+      await modReminders.loop(reminderChannel, responseChannel);
+    } catch (error) {
+      console.error('Mod reminders failed, trying again in a minute:', error);
+    }
+    setTimeout(loop, 60000 - (Date.now() % 60000));
   }
 
   loop();
 });
-

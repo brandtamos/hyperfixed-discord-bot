@@ -188,6 +188,19 @@ describe('index.js security', () => {
             expect(stop).toHaveBeenCalledWith(1);
             process.removeAllListeners('unhandledRejection');
         });
+
+        it('should look for mod reminders again a minute after a failure', async () => {
+            Object.assign(process.env, { MODREMINDERS_CHANNEL_ID: '1', MODREMINDER_RESPONSE_CHANNEL_ID: '2' });
+            jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
+            client.channels.fetch.mockRejectedValue(new Error('503'));
+            onReady(/MODREMINDERS_CHANNEL_ID/)();
+            await settle();
+            expect(client.channels.fetch).toHaveBeenCalledTimes(1);
+            jest.advanceTimersByTime(60000);
+            await settle();
+            expect(client.channels.fetch).toHaveBeenCalledTimes(2);
+            jest.useRealTimers();
+        });
     });
 
     describe('reaction roles', () => {
