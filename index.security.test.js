@@ -59,6 +59,10 @@ describe('index.js security', () => {
     });
     afterEach(() => jest.restoreAllMocks());
 
+    it('should not let any message ping people unless it asks for it', () => {
+        expect(client.options.allowedMentions).toEqual({ parse: [], repliedUser: true });
+    });
+
     it('should hear about removed reactions of members it has not seen since the start', () => {
         expect(client.options.partials).toContain('User');
     });
