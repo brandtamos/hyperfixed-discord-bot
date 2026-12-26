@@ -84,6 +84,10 @@ A: The bot converts:
 - **Temperature**: °F ↔ °C
 - **Distance**: km ↔ mi, m ↔ ft, cm ↔ in
 - **Weight**: kg ↔ lb, g ↔ oz
+- **Speed**: km/h ↔ mph
+
+### Q: Why does the bot give two answers for a number like 1.250 km?
+A: In some countries that is 1250 km, in others 1.25 km. The bot can't tell which one you mean, so it shows both.
 
 ### Q: Why does the bot respond "*Weeer" when I mention Weezer?
 A: It's a fun easter egg! The bot also responds to "blimp" with "*blump" and "skateboard" with "*skamtbord".
