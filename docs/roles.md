@@ -107,7 +107,7 @@ The **MOD** role provides elevated permissions for bot administration.
 **Assignment:** Manual assignment by server administrators
 
 **Requirements:**
-- Role must be named exactly "MOD" (case-sensitive)
+- The ID of the role must be in `MOD_ROLE_ID` (see [Configuration](configuration.md)). Its name does not matter
 - Role should be assigned to trusted users only
 - Users without this role cannot use administrative commands
 

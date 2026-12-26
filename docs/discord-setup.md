@@ -50,6 +50,7 @@ Create `.env` file with:
 
 ```ini
 BOT_TOKEN=your_bot_token_here
+MOD_ROLE_ID=role_id_of_the_mod_role
 REACTION_CHANNEL_ID=channel_id_for_pronoun_reactions
 PRONOUN_REACTION_POST_ID=message_id_for_reactions
 ```

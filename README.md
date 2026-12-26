@@ -49,6 +49,7 @@ Set the following environment variables in your `.env` file:
 | Variable                   | Description                           |
 | -------------------------- | ------------------------------------- |
 | `BOT_TOKEN`                | Your Discord bot token                |
+| `MOD_ROLE_ID`              | Role ID of the "MOD" role             |
 | `REACTION_CHANNEL_ID`      | Channel ID for pronoun reactions      |
 | `PRONOUN_REACTION_POST_ID` | Message ID for pronoun reactions      |
 | `ROLE_PRONOUN_HE`          | Role ID for He/Him pronouns           |

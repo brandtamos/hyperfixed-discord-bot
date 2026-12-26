@@ -63,6 +63,11 @@ const modReminders = require('./modReminders.js');
 const { MAX_MESSAGE_LENGTH, sendLong } = require('./send.js');
 
 const REACTION_CHANNEL_ID = process.env.REACTION_CHANNEL_ID;
+const MOD_ROLE_ID = process.env.MOD_ROLE_ID;
+
+if (!MOD_ROLE_ID) {
+  console.error('MOD_ROLE_ID is not set, so nobody can use the MOD commands.');
+}
 
 let EMOJI_TO_ROLES;
 try {
@@ -119,8 +124,12 @@ function isBullyCommand(command) {
 //listen for messages
 client.on("messageCreate", async msg => {
 
-    // ignore messages from bots, including self
-    if (msg.author.bot) return;
+    // ignore messages from bots, including self, and Discord's own notices,
+    // which carry text like a new thread's title in the name of the member who made it
+    if (msg.author.bot || msg.system) return;
+
+    // there is one set of commands, threads and counters, so other servers must stay out of it
+    if (!isHomeServer(msg.guild)) return;
 
     // checked before the first await, because the small member cache may drop the author while we wait
     const isMod = userIsMod(msg);
@@ -301,12 +310,23 @@ async function postSecretMenu(msg){
 }
 
 /**
+ * Checks if this is our own server: the one that has the MOD role
+ * The server's own ID does not count: that is the @everyone role, and would make every member a MOD
+ * @param {import('discord.js').Guild} guild - Discord server
+ * @returns {boolean} True for our own server, or when no MOD role is configured
+ */
+function isHomeServer(guild){
+    return !MOD_ROLE_ID || (MOD_ROLE_ID !== guild.id && guild.roles.cache.has(MOD_ROLE_ID));
+}
+
+/**
  * Checks if the user has MOD role permissions
+ * Looks for the role by ID: anyone can make a role called "MOD" in a server of their own
  * @param {import('discord.js').Message} msg - Discord message object
  * @returns {boolean} True if user has MOD role
  */
 function userIsMod(msg){
-    return msg.member.roles.cache.find(r => r.name === "MOD")
+    return Boolean(MOD_ROLE_ID) && msg.member.roles.cache.has(MOD_ROLE_ID);
 }
 
 async function convertUnits(msg){
@@ -342,6 +362,12 @@ async function changeReactionRole(reaction, user, action){
         console.error(`Failed to ${action} the role for ${reaction.emoji.name}:`, error);
     }
 }
+
+client.once('ready', () => {
+    if (!client.guilds.cache.some(isHomeServer)) {
+        console.error(`None of my servers has a role with the ID ${MOD_ROLE_ID}, so I ignore every message. Check MOD_ROLE_ID.`);
+    }
+});
 
 //read message reactions
 client.on('messageReactionAdd', (reaction, user) => changeReactionRole(reaction, user, 'add'));

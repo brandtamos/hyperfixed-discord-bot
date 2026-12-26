@@ -355,6 +355,7 @@ Bot: All users have the role `Member`
 2. **Configure environment variables:**
    ```ini
    BOT_TOKEN=your_actual_bot_token_here
+   MOD_ROLE_ID=123456789012345678
    REACTION_CHANNEL_ID=123456789012345678
    PRONOUN_REACTION_POST_ID=987654321098765432
    ROLE_PRONOUN_HE=111111111111111111
@@ -426,5 +427,5 @@ Solutions:
 User tries: !addcommand test Testing | Test
 Bot: (No response)
 
-Solution: User needs the "MOD" role (case-sensitive)
+Solution: User needs the role whose ID is in `MOD_ROLE_ID`
 ```

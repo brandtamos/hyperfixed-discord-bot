@@ -6,6 +6,7 @@ The bot requires the following environment variables to be set in your `.env` fi
 
 ```yaml
 BOT_TOKEN: <string>           # Discord bot token from Discord Developer Portal
+MOD_ROLE_ID: <string>         # Role whose members may use the MOD commands
 REACTION_CHANNEL_ID: <string> # Channel ID where pronoun reactions are monitored
 PRONOUN_REACTION_POST_ID: <string> # Specific message ID for pronoun role reactions
 
@@ -24,6 +25,12 @@ ROLE_PRONOUN_ANY: <string>    # Discord role ID for Any pronouns
 - **Description**: Your Discord bot's authentication token
 - **How to get**: See [Discord Setup Guide](discord-setup.md) for obtaining bot token
 - **Security**: Keep this secret! Never commit it to version control
+
+#### `MOD_ROLE_ID`
+- **Required**: Yes (without it nobody can use the MOD commands)
+- **Description**: Discord role ID of the "MOD" role. The bot goes by this ID and not by the name, because anyone can make a role called "MOD" in a server of their own
+- **Also**: The bot only answers in the server that has this role
+- **How to get**: Server Settings → Roles → Right-click role → "Copy ID"
 
 #### `REACTION_CHANNEL_ID` 
 - **Required**: Yes (if using pronoun roles)
@@ -55,6 +62,7 @@ Example `.env` file:
 
 ```ini
 BOT_TOKEN=your_actual_bot_token_here
+MOD_ROLE_ID=123456789012345678
 REACTION_CHANNEL_ID=123456789012345678
 PRONOUN_REACTION_POST_ID=987654321098765432
 ROLE_PRONOUN_HE=123456789012345678
@@ -70,7 +78,7 @@ ROLE_PRONOUN_ANY=523456789012345678
 
 **Pronoun Roles**: Leave `REACTION_CHANNEL_ID` and `PRONOUN_REACTION_POST_ID` empty to disable reaction-based role assignment.
 
-**Custom Commands**: Cannot be disabled, but only users with "MOD" role can create them.
+**Custom Commands**: Cannot be disabled, but only users with the MOD role (`MOD_ROLE_ID`) can create them.
 
 **Bully Tracking**: Cannot be disabled, but users can simply not use the commands.
 
@@ -80,6 +88,8 @@ The bot will validate configuration on startup:
 
 - Missing `BOT_TOKEN`: Bot will fail to start
 - Invalid token: Bot will fail to authenticate with Discord
+- Missing `MOD_ROLE_ID`: MOD commands are off, an error is logged and the bot still starts
+- `MOD_ROLE_ID` that no server has: The bot ignores every message and logs an error
 - Missing channel/message IDs: Pronoun roles will be disabled but bot will still start
 - Invalid IDs: Errors will be logged but bot continues running
 
@@ -114,6 +124,7 @@ Example `.env`:
 
 ```ini
 BOT_TOKEN=abc123
+MOD_ROLE_ID=123456789
 REACTION_CHANNEL_ID=123456789
 PRONOUN_REACTION_POST_ID=987654321
 ROLE_PRONOUN_HE=123456789

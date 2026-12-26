@@ -1,4 +1,5 @@
 const HOME_MOD_ROLE = '500';
+process.env.MOD_ROLE_ID = HOME_MOD_ROLE;
 
 let mockLogin = async () => {};
 jest.mock('discord.js', () => {
@@ -38,18 +39,20 @@ const roles = (...list) => {
     return { cache };
 };
 
-function message(content, { memberRoles = [] } = {}) {
+function message(content, { memberRoles = [], guildRoles = [[HOME_MOD_ROLE, 'MOD']] } = {}) {
     return {
         content,
         author: { bot: false, id: 'someone' },
         member: { roles: roles(...memberRoles) },
-        guild: { id: 'guild' },
+        guild: { id: 'guild', roles: roles(...guildRoles) },
         channel: { send: jest.fn().mockResolvedValue({}) },
         reply: jest.fn().mockResolvedValue({}),
     };
 }
 const receive = msg => client.handlers.messageCreate(msg);
 const settle = () => new Promise(resolve => setImmediate(resolve));
+/** The function that index.js runs when the bot is ready, and that has this in its code */
+const onReady = code => client.once.mock.calls.find(([event, handler]) => event === 'ready' && code.test(handler))[1];
 
 describe('index.js security', () => {
     beforeEach(() => {
@@ -73,6 +76,15 @@ describe('index.js security', () => {
             expect(sentience.botSay).toHaveBeenCalledTimes(1);
         });
 
+        it('should not work for everyone when MOD_ROLE_ID is the ID of the server', async () => {
+            // the @everyone role has the same ID as the server, so all members "have" it
+            const everyone = [[HOME_MOD_ROLE, '@everyone']];
+            const msg = message('!botsay general hi', { memberRoles: everyone, guildRoles: everyone });
+            msg.guild.id = HOME_MOD_ROLE;
+            await receive(msg);
+            expect(sentience.botSay).not.toHaveBeenCalled();
+        });
+
         it('should still work when the small member cache drops the author on the way', async () => {
             const msg = message('!botsay general 5 km', { memberRoles: [[HOME_MOD_ROLE, 'MOD']] });
             const done = receive(msg);
@@ -86,6 +98,11 @@ describe('index.js security', () => {
             expect(sentience.botSay).not.toHaveBeenCalled();
         });
 
+        it('should not work for another role with the same name', async () => {
+            await receive(message('!botsay general hi', { memberRoles: [['666', 'MOD']], guildRoles: [[HOME_MOD_ROLE, 'MOD'], ['666', 'MOD']] }));
+            expect(sentience.botSay).not.toHaveBeenCalled();
+        });
+
         it('should tell a MOD that a command failed, and survive when even that is refused', async () => {
             const msg = message('!botsay general hi', { memberRoles: [[HOME_MOD_ROLE, 'MOD']] });
             msg.reply.mockRejectedValue(new Error('Missing Permissions'));
@@ -93,6 +110,27 @@ describe('index.js security', () => {
             await expect(receive(msg)).resolves.toBeUndefined();
             expect(msg.reply).toHaveBeenCalledWith(expect.stringContaining('did not work'));
         });
+    });
+
+    it('should ignore notices that Discord writes in the name of a member', async () => {
+        const msg = Object.assign(message('!time'), { system: true }); // a new thread called "!time"
+        await receive(msg);
+        expect(msg.channel.send).not.toHaveBeenCalled();
+    });
+
+    it('should ignore every message from another server', async () => {
+        const mod = message('!botsay general hi', { memberRoles: [['666', 'MOD']], guildRoles: [['666', 'MOD']] });
+        const member = message('!time 5 km', { guildRoles: [['666', 'MOD']] });
+        await receive(mod);
+        await receive(member);
+        expect(sentience.botSay).not.toHaveBeenCalled();
+        expect(member.channel.send).not.toHaveBeenCalled();
+    });
+
+    it.each([[[['666', 'MOD']], 1], [[[HOME_MOD_ROLE, 'MOD']], 0]])('should say so at startup when no server has the configured MOD role', (guildRoles, complaints) => {
+        client.guilds = { cache: [{ roles: roles(...guildRoles) }] };
+        onReady(/isHomeServer/)();
+        expect(console.error).toHaveBeenCalledTimes(complaints);
     });
 
     it.each(['5 km', '!time', '!help', '!secretmenu', '!bully', '!bullyleaderboard', '!bigdog', 'weezer'])('should survive a refused answer to "%s"', async content => {
