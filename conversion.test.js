@@ -121,6 +121,9 @@ describe('conversion unit tests', () => {
     ['5-10 km', '5 to 10 km = 3.11 to 6.21 mi'],
     ['5 - 10 miles', '5 to 10 mi = 8.05 to 16.09 km'],
     ['5 to 10 km', '5 to 10 km = 3.11 to 6.21 mi'],
+    ['90 or 95F', '90 or 95 F = 32.22 or 35 °C'],
+    ['between 5 and 10 km', '5 and 10 km = 3.11 and 6.21 mi'],
+    ['we are 4 and 5 km is far', '5 km = 3.11 mi'],
     ['-10 to -5 C', '-10 to -5 C = 14 to 23 °F'],
     ['5°C-10°C', '5 to 10 C = 41 to 50 °F'],
     ['5 ft - 10 in', '5 ft = 1.52 m\n10 in = 25.4 cm'],
@@ -139,6 +142,24 @@ describe('conversion unit tests', () => {
     ['5ft10', '5 ft 10 in = 1.78 m'],
     ['6 foot 2.', '6 ft 2 in = 1.88 m'],
     ['cut 6 ft 2 times', '6 ft = 1.83 m'],
+  ]));
+
+  describe('pounds and ounces', () => table([
+    ['7 lb 3 oz', '7 lb 3 oz = 3.26 kg'],
+    ['7lbs, 3oz', '7 lb 3 oz = 3.26 kg'],
+    ['7 pounds and 3 ounces', '7 lb 3 oz = 3.26 kg'],
+    ['7 lb 20 oz', '7 lb = 3.18 kg\n20 oz = 566.99 g'],
+  ]));
+
+  describe('messages that already have the conversion', () => table([
+    ['20°C (68°F)', ''],
+    ['it is 90F/32C', ''],
+    ['20°C (70°F)', ''],
+    ['between 5 and 10 km (3 and 6 mi)', ''],
+    ['5 km (3.1 miles)', ''],
+    ['6 ft (1.83 m)', ''],
+    ['5 km and 10 miles', '5 km = 3.11 mi\n10 mi = 16.09 km'],
+    ['20C here but 85F there', '20 C = 68 °F\n85 F = 29.44 °C'],
   ]));
 
   describe('words that look like units', () => table([

@@ -146,7 +146,8 @@ const regexp = new RegExp(
   '(?:' +
     `(?<feet>\\d{1,2})(?:['’′]|${space}?(?:ft\\.?|foot|feet))${space}?(?<inches>\\d|1[01])` +
       `(?:["”″]|''|${space}?(?:inches|inch|in)(?![\\p{L}\\p{N}_])|(?![\\d.,/:'"%-]{0,9}\\d|[\\p{L}_])(?:(?<=['’′]\\d{1,2})|(?!${space}[\\p{L}_])))` +
-    `|(?<from>${signed})(?:(?:[-–—]|${space}[-–—]${space}|${space}to${space})(?<to>${signed}))?` +
+    `|(?<pounds>\\d{1,3})${space}?(?:lbs?|pounds?),?${space}?(?:and${space})?(?<ounces>1[0-5]|\\d)${space}?(?:oz|ounces?)(?![\\p{L}\\p{N}_])` +
+    `|(?<from>${signed})(?:(?:[-–—]|${space}[-–—]${space}|${space}(?<joiner>to|or|(?<=(?:\\bbetween${space}|[(/])[-−\\d.,]{1,15}${space})and)${space})(?<to>${signed}))?` +
       `(?:(?<kilo>k)${space}|${space}{0,2}|(?<hyphen>-))(?<unit>${unitPattern})` +
       "(?![\\p{L}\\p{N}_²³^]|/\\p{L}|\\.(?:jpe?g|png|gif|webp|mp[34]|mov|pdf|txt|zip|com|net|org)|['’]\\p{L})" +
   ')',
@@ -198,6 +199,29 @@ function isWord(rawUnit, spaced, hyphen, rest) {
     && !/^\s+(?:x|by|and|or|to|of|wide|tall|long|deep|high|thick|vs|diameter|radius|display|screen|monitor|tv|tablet|laptop|pizza|snow|rain)(?![\p{L}\p{N}_])/iu.test(rest);
 }
 
+// one unit of each kind, to compare measurements: meters, kilograms, km/h and °C
+const comparable = {
+  km: ['length', v => v * 1000], m: ['length', v => v], cm: ['length', v => v / 100],
+  mi: ['length', v => v * 1609.344], ft: ['length', v => v * 0.3048], in: ['length', v => v * 0.0254],
+  g: ['weight', v => v / 1000], kg: ['weight', v => v], oz: ['weight', v => v * 0.028349523125], lb: ['weight', conversions.lb],
+  'km/h': ['speed', v => v], mph: ['speed', conversions.mph],
+  C: ['temperature', v => v], F: ['temperature', conversions.F],
+};
+const metric = new Set(['km', 'm', 'cm', 'g', 'kg', 'km/h', 'C']);
+
+// what stands between two measurements that are the same one: "20 °C (68 °F)", "90F/32C", "5 km or 3 miles"
+const betweenSame = /^\s*(?:[([/=≈|~]|or\s|aka\s|is\s)\s*(?:about\s|around\s|approx\.?\s|[=≈~])?\s*$/i;
+
+/** Are these the same measurement in both systems? Rounded numbers count too. */
+function sameMeasurement(a, b) {
+  const [kind, toBase] = comparable[a.unit];
+  const [otherKind, otherToBase] = comparable[b.unit];
+  if (kind !== otherKind || metric.has(a.unit) === metric.has(b.unit)) return false;
+  const close = (x, y) => Math.abs(x - y) <= (kind === 'temperature' ? 2.5 : 0.04 * Math.abs(x));
+  return a.readings.some(values => b.readings.some(others =>
+    values.length === others.length && values.every((v, i) => close(toBase(v), otherToBase(others[i])))));
+}
+
 /** In "1.500-2.000 km" the second number has only one meaning, and that also settles the first. */
 function settleRange(ends) {
   const known = ends.find(values => values.length === 1)?.[0];
@@ -220,10 +244,16 @@ function extractAndConvert(text) {
     .replace(/(?<!\d\s?)\b(?:minus|negative) (?=\.?\d)/gi, '-')
     .replace(repeatedUnit, '');
 
-  return [...prose.matchAll(regexp)].flatMap(match => {
-    const { feet, inches, from, to, kilo, hyphen, unit: rawUnit } = match.groups;
+  const found = [...prose.matchAll(regexp)].flatMap(match => {
+    const place = { start: match.index, end: match.index + match[0].length };
+    const { feet, inches, pounds, ounces, from, joiner = 'to', to, kilo, hyphen, unit: rawUnit } = match.groups;
     if (feet) {
-      return [`${feet} ft ${inches} in = ${round(conversions.ft(Number(feet) + inches / 12))} m`];
+      const value = Number(feet) + inches / 12;
+      return [{ ...place, unit: 'ft', readings: [[value]], line: `${feet} ft ${inches} in = ${round(conversions.ft(value))} m` }];
+    }
+    if (pounds) {
+      const value = Number(pounds) + ounces / 16;
+      return [{ ...place, unit: 'lb', readings: [[value]], line: `${pounds} lb ${ounces} oz = ${round(conversions.lb(value))} kg` }];
     }
 
     const beforeUnit = match[0].slice(0, -rawUnit.length);
@@ -233,12 +263,20 @@ function extractAndConvert(text) {
     const written = [from, to].filter(Boolean).map(readNumber);
     if (written.some(values => values.length === 0)) return [];
     const ends = settleRange(written);
-    return ends[0].map((_, i) => {
-      const values = ends.map(end => end[i] * (kilo ? 1000 : 1));
+    const readings = ends[0].map((_, i) => ends.map(end => end[i] * (kilo ? 1000 : 1)));
+    const line = readings.map(values => {
       const converted = values.map(value => round(conversions[unit](value)));
-      return `${values.join(' to ')} ${unit} = ${converted.join(' to ')} ${conversionUnit[unit]}`;
+      const join = numbers => numbers.join(` ${joiner.toLowerCase()} `);
+      return `${join(values)} ${unit} = ${join(converted)} ${conversionUnit[unit]}`;
     }).join(', or ');
+    return [{ ...place, unit, readings, line }];
   });
+
+  const alreadyConverted = (a, b) => a && b
+    && betweenSame.test(prose.slice(a.end, b.start)) && sameMeasurement(a, b);
+  return found
+    .filter((m, i) => !alreadyConverted(found[i - 1], m) && !alreadyConverted(m, found[i + 1]))
+    .map(({ line }) => line);
 }
 
 function make(text) {

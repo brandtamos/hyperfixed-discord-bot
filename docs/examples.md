@@ -257,7 +257,7 @@ Bot: 8 lb = 3.63 kg
 ```
 
 **Supported conversion formats:**
-- **Temperature**: °F ↔ °C (supports variations: F, f, C, c, fahrenheit, celsius)
+- **Temperature**: °F ↔ °C (supports variations: F, f, C, c, fahrenheit, celsius, "90 deg F", and common misspellings)
 - **Distance**: km ↔ mi, m ↔ ft, cm ↔ in (supports full words: kilometers, miles, meters, feet, etc.)
 - **Weight**: kg ↔ lb, g ↔ oz (supports full words: kilograms, pounds, grams, ounces)
 - **Speed**: km/h ↔ mph

@@ -119,7 +119,7 @@ Bot automatically detects and converts various units mentioned in messages:
 - "5-10 km" → Bot responds: "5 to 10 km = 3.11 to 6.21 mi"
 - "I'm 5'10" → Bot responds: "5 ft 10 in = 1.78 m"
 
-Links and code blocks are ignored. See [examples](examples.md#unit-conversion-examples) for how numbers like `40,000` and `40.000` are read.
+Links, code blocks and measurements that are already converted, like "20°C (68°F)", are ignored. See [examples](examples.md#unit-conversion-examples) for how numbers like `40,000` and `40.000` are read.
 
 ### Word Corrections
 Bot responds with joke corrections when certain words are mentioned:
