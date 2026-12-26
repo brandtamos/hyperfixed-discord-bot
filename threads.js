@@ -1,182 +1,134 @@
-const threadsManager = require('./threadsManager');
+'use strict';
 
-const MAX_MESSAGE_LENGTH = 2000;
+const { ChannelType, PermissionFlagsBits } = require('discord.js');
+const threadsManager = require('./threadsManager');
+const { sendLong } = require('./send.js');
 
 /* adds a new thread into the list for the channel where
  * the command is typed
  *
- * usage: !addthread [thread id] | [thread description]
+ * usage: !addthread [thread id/name] | [thread description]
  */
 async function add(msg) {
-  try {
-    const commandUsage = "\n Command usage:\n`!addthread [thread id/name] | [thread description]`";
-    const msgSplit = msg.content.split("|");
+  const commandUsage = "\n Command usage:\n`!addthread [thread id/name] | [thread description]`";
+  const separator = msg.content.indexOf("|");
 
-    let error = "";
+  if (separator === -1) {
+    await tellAuthor(msg, "Incomplete command.\n" + commandUsage);
+    return;
+  }
 
-    if (msgSplit.length < 2) {
-      error = "Incomplete command.\n"
-      error += commandUsage;
-      msg.client.users.send(msg.author.id, error);
-      return
-    }
+  const thread = msg.content.slice("!addthread".length, separator).trim();
+  const threadDescription = msg.content.slice(separator + 1).trim();
 
-    let threadDescription = msgSplit[1].trim();
-    let thread = msgSplit[0].slice("!addthread".length).trim();
+  const threadID = await findThreadId(msg, thread);
+  if (threadID === null) {
+    await tellAuthor(msg, "`" + thread + "` is not a thread id or thread name.\n" + commandUsage);
+    return;
+  }
 
-    // if this check fails, an id is not provided 
-    // if so, we try to find the thread by name
-    if (!await isThread(msg.client, thread)) {
-      
-      // try to see if it is a thread name (get id by the name)
-      threadObj = msg.channel.threads.cache.find(c => c.name == thread);
-      if (threadObj !== undefined) {
-        threadID = threadObj.id;
-      } else {
-        error += "`" + thread + "` is not a thread id or thread name.\n";
-      }
-    } else {
-      // if we get here, the user input was a threade id 
-      threadID = thread;
-    }
+  /* store the channel where the thread exists,
+   * the thread id, and a description of the channel.
+   */
+  const threadObject = {
+    channelID: msg.channel.id,
+    threadID: threadID,
+    description: threadDescription
+  };
 
-    // send errors as DM:s to the user
-    if (error != "") {
-      error += commandUsage;
-      msg.client.users.send(msg.author.id, error);
-      return
-    }
-
-    /* store the channel where the thread exists,
-     * the thread id, and a description of the channel. 
-     */ 
-    let threadObject = {
-      channelID: msg.channel.id,
-      threadID: threadID,
-      description: threadDescription
-    };
-
-    if (await threadsManager.addThread(threadObject)) {
-        msg.reply("<#" + threadID + "> has been successfully **added** to the list for this channel!");
-    } else {
-        msg.client.users.send(msg.author.id, "<#" + threadID + "> is already in the list for this channel.");
-    }
-
-    } catch(error) {
-    console.error(error);
+  if (await threadsManager.addThread(threadObject)) {
+    await msg.reply("<#" + threadID + "> has been successfully **added** to the list for this channel!");
+  } else {
+    await tellAuthor(msg, "<#" + threadID + "> is already in the list for this channel.");
   }
 }
 
 /* removes a thread from the channel list for the 
  * the channel where the command is executed
  *
- * usage: !removethread [thread id]
+ * usage: !removethread [thread id/name]
  */ 
 async function remove(msg) {
-  try {
-    let threadID = msg.content.slice("!removethread".length).trim();
-    
-    let error = ""
-    if (threadID === undefined) {
-      error = "\nNo thread id or name provided."
-    }
+  const thread = msg.content.slice("!removethread".length).trim();
 
-    if (threadID !== undefined && !threadsManager.getThreads().some(t => t.threadID == threadID)) {
-      
-      threadObj = msg.channel.threads.cache.find(c => c.name == threadID);
-      if (threadObj !== undefined) {
-        threadID = threadObj.id
-      } else {
-        error = "\nThread `"+ threadID  +"` is not stored."
-      }
-    }
+  if (thread === "") {
+    await tellAuthor(msg, "`Remove thread`: \nNo thread id or name provided.");
+    return;
+  }
 
-    if (error != "") {
-      msg.client.users.send(msg.author.id, "`Remove thread`: "+error);
-      return
-    }
-    
-    if (await threadsManager.removeThread(threadID)) {
-        const response = "<#" + threadID + "> has been successfully **removed** from the list for this channel!"
-        msg.reply(response);
-    }
+  // a stored thread may be gone from Discord by now, so look in our own list first
+  const isStored = threadsManager.getThreads().some(t => t.threadID == thread);
+  const threadID = isStored ? thread : await findThreadId(msg, thread);
 
-  } catch(error) {
-    console.error(error);
+  if (threadID !== null && await threadsManager.removeThread(threadID)) {
+    await msg.reply("<#" + threadID + "> has been successfully **removed** from the list for this channel!");
+  } else {
+    await tellAuthor(msg, "`Remove thread`: \nThread `" + thread + "` is not stored.");
   }
 }
 
-/* Lists all bookmarked threads in the server 
+/* Lists the bookmarked threads in the server that the person asking could open
  */
 async function list(msg) {
   const serverId = msg.guild.id;
+  const asker = msg.member;
 
-  const allThreads = (
-    await Promise.all(
-      threadsManager.getThreads().map(async (t) => {
-        // get the thread from the stored id 
-        // first try to hit the cache for the thread (faster)
-        let thread = msg.client.channels.cache.get(t.threadID);
+  const lines = await Promise.all(
+    threadsManager.getThreads().map(async (t) => {
+      // answers from the cache when it can
+      const thread = await msg.client.channels.fetch(t.threadID).catch(() => null);
 
-        // if the thread is not in the cache, hit the API (slower)
-        if (!thread) {
-          try {
-            thread = await msg.client.channels.fetch(t.threadID);
-          } catch {
-            // Ignore fetch errors
-          }
-        }
+      if (thread?.isThread()) {
+        if (thread.guildId !== serverId || !await mayOpen(asker, thread)) return null;
 
-        const threadName = thread?.isThread() ? thread.name : 404;
-
-        if (threadName !== 404) {
-          return `[#${threadName}](https://discord.com/channels/${serverId}/${t.threadID}) - ${t.description}`;
-        }
-        return `Could not find thread with id:${t.threadID} and description: ${t.description}`
-      })
-    )
-  );
-   
-  if(!allThreads.length) {
-      msg.channel.send("No threads bookmarked on the server.")
-  } else {
-    let response = 'All bookmarked threads on the server:\n';
-
-    let i = 0;
-    allThreads.forEach((newLine) => {
-
-      // only add '\n' if this is not hte last element
-      // otherwise the test faild :D
-      i = i + 1;
-      if (i < allThreads.length) {
-        newLine = newLine + '\n'
+        // whoever opened the thread picks its name: without brackets it can't break out of the link text
+        const threadName = thread.name.replace(/[[\]]/g, "");
+        return `[#${threadName}](https://discord.com/channels/${serverId}/${t.threadID}) - ${t.description}`;
       }
+      // without its description: the thread may have been in a hidden channel
+      return `Could not find thread with id:${t.threadID}`;
+    })
+  );
 
-      if ((response.length + newLine.length) >= MAX_MESSAGE_LENGTH) {
-            msg.channel.send(response);
-            response = '';
-        }
-        response = response + newLine;
-    });
-
-    if (response.length > 0) {
-        msg.channel.send(response);
-    }
-
-  }   
+  const allThreads = lines.filter(line => line !== null);
+  if (!allThreads.length) {
+    await msg.channel.send("No threads bookmarked on the server.")
+  } else {
+    await sendLong(msg.channel, 'All bookmarked threads on the server:\n' + allThreads.join('\n'));
+  }
 }
 
-/* checks if channelid belongs to a thread 
- * returns true/false
+/* a bookmark must not tell people about a thread that is hidden from them
+ */
+async function mayOpen(member, thread) {
+  const permissions = thread.permissionsFor(member);
+  if (!permissions?.has(PermissionFlagsBits.ViewChannel)) return false;
+  if (thread.type !== ChannelType.PrivateThread || permissions.has(PermissionFlagsBits.ManageThreads)) return true;
+
+  // anyone else has to be in a private thread to see it. Discord answers with an error when they are not
+  return thread.members.fetch(member.id).then(() => true, () => false);
+}
+
+/* finds the id of a thread in this server by id, or by name among the open threads of this channel
+ * returns null when there is none
  */ 
-async function isThread(client, threadID) {
-  try {
-    const t = await client.channels.fetch(threadID);
-    return t.isThread();
-  } catch(error) {
-    // I dunno if this is the proper way to do it, but it seems to work as expected 
-    return false
+async function findThreadId(msg, idOrName) {
+  if (/^\d+$/.test(idOrName)) {
+    const channel = await msg.client.channels.fetch(idOrName).catch(() => null);
+    return channel?.isThread() && channel.guildId === msg.guild.id ? idOrName : null;
   }
+
+  // threads are not kept in the cache (see ThreadManager in index.js), so ask Discord
+  const name = idOrName.replace(/^"(.*)"$/, "$1");
+  const parent = msg.channel.isThread() ? msg.channel.parent : msg.channel;
+  const { threads } = await parent.threads.fetchActive();
+  return threads.find(t => t.name === name)?.id ?? null;
+}
+
+/* sends errors as DM:s to the user, or in the channel when the user does not take DM:s
+ */
+async function tellAuthor(msg, text) {
+  await msg.client.users.send(msg.author.id, text).catch(() => msg.reply(text));
 }
 
 exports.add = add;

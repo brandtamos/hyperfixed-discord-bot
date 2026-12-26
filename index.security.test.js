@@ -133,7 +133,7 @@ describe('index.js security', () => {
         expect(console.error).toHaveBeenCalledTimes(complaints);
     });
 
-    it.each(['5 km', '!time', '!help', '!secretmenu', '!bully', '!bullyleaderboard', '!bigdog', 'weezer'])('should survive a refused answer to "%s"', async content => {
+    it.each(['5 km', '!time', '!help', '!secretmenu', '!threads', '!bully', '!bullyleaderboard', '!bigdog', 'weezer'])('should survive a refused answer to "%s"', async content => {
         const msg = message(content);
         msg.channel.send.mockRejectedValue(new Error('Missing Permissions'));
         await expect(receive(msg)).resolves.toBeUndefined();
