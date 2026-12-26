@@ -1,175 +1,109 @@
+'use strict';
+
 const { ThreadAutoArchiveDuration } = require('discord.js');
+const { fetchEveryone } = require('./members.js');
+const { sendLong } = require('./send.js');
+
+const MAX_THREAD_NAME_LENGTH = 100;
 
 function getRoleFromCommand(msg) {
   return msg.content.split(/\s+/).slice(1).join(" ");
 }
 
-function getRoleId(msg, role) {
+/*
+ * Try to get the role by either id or name
+ */
+function findRole(msg, role) {
   const cache = msg.guild.roles.cache
-  /*
-   * Try to get the role id by either id or name 
-   */
-  let r = cache.find(r => r.id === role);
-  if (!r) {
-    r = cache.find(r => r.name.toLowerCase() === role.toLowerCase());
-  }
-
-  return r ? r.id : null;
+  return cache.get(role) ?? cache.find(r => r.name.toLowerCase() === role.toLowerCase());
 }
 
-function getRoleName(msg, role) {
-  const cache = msg.guild.roles.cache
-  /*
-   * Try to get the role name by either id or name 
-   */
-  let r = cache.find(r => r.id === role);
-  if (!r) {
-    r = cache.find(r => r.name.toLowerCase() === role.toLowerCase());
-  }
-
-  return r ? r.name : null;
+/*
+ * The bot can hand out every role below its own, whoever asks, so the rank of the caller is checked here.
+ * This is Discord's own rule: only roles below your highest role are yours to give or take.
+ */
+async function callerOutranks(msg, role) {
+  const caller = await msg.guild.members.fetch(msg.author.id);
+  return msg.guild.ownerId === caller.id || caller.roles.highest.comparePositionTo(role) > 0;
 }
 
 /* 
  * msg = msg that triggers the bot 
- * roleId = role to be set 
- * giveRole = boolean, if false do drive run 
+ * roleInput = role id or name as typed
+ * action = 'add' or 'remove'
+ * forReal = boolean, if false do dry run
  */ 
-async function addRoleToAll(msg, roleId, giveRole) {
-  const roleObj = msg.guild.roles.cache.find(r => r.id === roleId)
-  if (roleObj === undefined) return false;
+async function changeRoleForAll(msg, roleInput, action, forReal) {
+  const role = findRole(msg, roleInput);
+  if (!role) {
+    await msg.channel.send(`Something went wrong, failed to ${action} role. Make sure that \`${roleInput}\` is a role.`);
+    return;
+  }
+  if (!await callerOutranks(msg, role)) {
+    await msg.channel.send(`You can only ${action} roles that are below your own highest role, and \`${role.name}\` is not.`);
+    return;
+  }
 
-  let success = true;
+  if (!role.editable) {
+    await msg.channel.send(`I can't ${action} \`${role.name}\`: I need the Manage Roles permission, and my own role has to be above it.`);
+    return;
+  }
 
-  const members = await msg.guild.members.fetch();
-  
-  for (const [memberId, member] of members) {
-    console.log(`Adding [${roleObj.name}] role to: ${member.user.username} [${member.user.id}]`);
-    if (giveRole) {
+  const everyone = await fetchEveryone(msg.guild);
+  const members = everyone.filter(member => member.roles.cache.has(role.id) === (action === 'remove'));
+
+  // the audit log would only name the bot
+  const reason = `Asked for by ${msg.author.username} [${msg.author.id}]`;
+
+  let failed = 0;
+  for (const member of members.values()) {
+    console.log(`${forReal ? '' : 'DRY RUN: '}${action} [${role.name}] role: ${member.user.username} [${member.user.id}]`);
+    if (forReal) {
       try {
-        await member.roles.add(roleObj.id);
+        await member.roles[action](role.id, reason);
       } catch (err) {
         console.error(err);
-        success = false;
+        failed++;
       }
     }
   }
-  
-  return success;
+
+  const change = action === 'add' ? 'adding' : 'removing';
+  const count = `${members.size - failed} of the ${members.size} members it had to change (${everyone.size} members in total)`;
+  await msg.channel.send(`${forReal ? 'Finished' : 'DRY RUN: Finished'} ${change} the role \`${role.name}\`: ${count}.`);
 }
 
 async function addRoleToAllCommand(msg, role, giveRole) {
-  // make sure that role exists, and get the role id 
-  roleId = getRoleId(msg, role);
-
-  if(roleId) {
-    roleName = getRoleName(msg, roleId);
-    
-    if (await addRoleToAll(msg, roleId, giveRole)) {
-      if (giveRole) msg.channel.send(`Finnished adding the role \`${roleName}\` to all server members.`);
-      if (!giveRole) msg.channel.send(`DRY RUN: Finnished adding the role \`${roleName}\` to all server members.`);
-      return
-    };
-  }
-  
-  msg.channel.send(`Something went wrong, failed to add role. Make sure that \`${role}\` is a role.`)
-}
-
-/* 
- * msg = msg that triggers the bot 
- * roleId = role to be set 
- * giveRole = boolean, if false do drive run 
- */ 
-async function removeRoleFromAll(msg, roleId, removeRole) {
-  const roleObj = msg.guild.roles.cache.find(r => r.id === roleId)
-  if (roleObj === undefined) return false;
-
-  let success = true;
-
-  for (const member of msg.guild.members.cache.values()) {
-    console.log(`Removing [${roleObj.name}] role from: ${member.user.username} [${member.user.id}]`);
-    if (removeRole) {
-      try {
-        await member.roles.remove(roleObj.id);
-      } catch (err) {
-        console.error(err);
-        success = false;
-      }
-    }
-  }
-  
-  return success;
+  await changeRoleForAll(msg, role, 'add', giveRole);
 }
 
 async function removeRoleFromAllCommand(msg, role, removeRole) {
-  // make sure that role exists, and get the role id 
-  roleId = getRoleId(msg, role);
-  
-  if (roleId) {
-    roleName = getRoleName(msg, roleId);
-    if (await removeRoleFromAll(msg, roleId, removeRole)) {
-      if (removeRole) msg.channel.send(`Finnished removing the role \`${roleName}\` from all server members.`);
-      if (!removeRole) msg.channel.send(`DRY RUN: Finnished removing the role \`${roleName}\` from all server members.`);
-      return
-    };
-  }
-
-  msg.channel.send(`Something went wrong, failed to remove role. Make sure that \`${role}\` is a role.`)
+  await changeRoleForAll(msg, role, 'remove', removeRole);
 }
 
-function listUsersWithoutRole(msg, roleId) {
- 
-  const users = [];
+async function listUsersWithoutRoleCommand(msg, roleInput) {
+  const role = findRole(msg, roleInput);
+  if (!role) {
+    await msg.channel.send(`Something went wrong. Is \`${roleInput}\` really a role?`);
+    return;
+  }
 
-  msg.guild.members.cache.forEach(m => {
-     if (!m.roles.cache.find(r => r.id === roleId)){
-       users.push({ id: m.user.id, 
-                    name: m.user.username
-      });
-     } 
+  const everyone = await fetchEveryone(msg.guild);
+  const users = everyone
+    .filter(member => !member.roles.cache.has(role.id))
+    .map(member => `${member.user.username} [${member.user.id}]`);
+
+  if (users.length === 0) {
+    await msg.channel.send(`All users have the role \`${role.name}\``);
+    return;
+  }
+
+  // threads and voice channels can't hold a thread, so a list asked for in one of those is posted right there
+  const target = !msg.channel.threads ? msg.channel : await msg.channel.threads.create({
+    name: `Users without the \`${role.name}\` role`.slice(0, MAX_THREAD_NAME_LENGTH),
+    autoArchiveDuration: ThreadAutoArchiveDuration.OneHour,
   });
-
-  return users;
-}
-
-async function listUsersWithoutRoleCommand(msg, role) {
-  roleId = getRoleId(msg, role);
-  
-  if(roleId) {
-    users = listUsersWithoutRole(msg, roleId);
-
-    if(users.length > 0) {
-      const thread = await msg.channel.threads.create({
-	      name: `Users without the \`${getRoleName(msg, roleId)}\` role`,
-	      autoArchiveDuration: ThreadAutoArchiveDuration.OneHour,
-      });
-
-      // some acrobatics to handle the max message length of 
-      // 2000 chars
-      const messageCharacterLimit = 2000;
-      const messages =[];
-      let message = '';
-
-      users.forEach(u => {
-        newLine = `${u.name} [${u.id}]\n`;
-        if((message + newLine).length > messageCharacterLimit) {
-          messages.push(message);
-          message = '';
-        }
-        message += newLine;
-      }); 
-      // push whatever is in messages that has not 
-      // been put on the list
-      messages.push(message);
-      
-      // send all the messages
-      await messages.forEach(m => { thread.send(m) });
-    } else {
-      msg.channel.send(`All users have the role \`${getRoleName(msg,roleId)}\``);
-    }
-  } else {
-    msg.channel.send(`Something went wrong. Is \`${role}\` really a role?`);
-  }
+  await sendLong(target, users.join('\n'));
 }
 
 exports.getRoleFromCommand = getRoleFromCommand;

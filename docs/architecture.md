@@ -13,6 +13,7 @@ The bot listens to Discord events, parses commands, handles reactions, interacts
 ├── threadsManager.js     # Thread storage and persistence layer
 ├── commands.js           # Custom command system with standard and secret menu types
 ├── roletoall.js          # Bulk role management functionality
+├── members.js            # Full member list of the server, at the pace Discord allows
 ├── send.js               # Splits long texts into messages that Discord accepts
 ├── storage.js            # The only door to node-persist: one job at a time
 ├── package.json          # Project dependencies and scripts

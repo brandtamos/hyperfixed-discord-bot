@@ -301,27 +301,27 @@ Bot: All bookmarked threads on the server:
 **Add role to all members:**
 ```
 !addrole Member
-Bot: Finnished adding the role `Member` to all server members.
+Bot: Finished adding the role `Member`: 12 of the 12 members it had to change (40 members in total).
 ```
 
 **Preview role addition (dry run):**
 ```
 !dryaddrole Verified
-Bot: DRY RUN: Finnished adding the role `Verified` to all server members.
+Bot: DRY RUN: Finished adding the role `Verified`: 12 of the 12 members it had to change (40 members in total).
 ```
 
 ### Bulk Role Removal
 
 **Remove role from all members:**
 ```
-!removerole "Old Event"
-Bot: Finnished removing the role `Old Event` from all server members.
+!removerole Old Event
+Bot: Finished removing the role `Old Event`: 9 of the 9 members it had to change (40 members in total).
 ```
 
 **Preview role removal (dry run):**
 ```
 !dryremoverole 123456789012345678
-Bot: DRY RUN: Finnished removing the role `Event Participant` from all server members.
+Bot: DRY RUN: Finished removing the role `Event Participant`: 9 of the 9 members it had to change (40 members in total).
 ```
 
 ### Find Users Missing Roles

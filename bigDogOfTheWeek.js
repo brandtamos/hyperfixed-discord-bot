@@ -1,4 +1,8 @@
+'use strict';
+
+const { fetchEveryone } = require('./members.js');
 const storage = require('./storage.js');
+const { sendLong } = require('./send.js');
 
 const memberCache = {
     userNames: null,
@@ -7,60 +11,53 @@ const memberCache = {
 };
 
 async function pickRandomMember(msg) {
-    try {
-        const now = Date.now();
-        const guild = msg.guild;
+    const now = Date.now();
 
-        //if cache is expired, fetch members from discord
-        if (!memberCache.userNames || (now - memberCache.lastFetched) > memberCache.TTL) {
-            try {
-                // Fetch and store the collection
-                const members = await guild.members.fetch({ force: true });
-                
-                // Update the cache
-                memberCache.userNames = members.map(m => m.user.username);;
-                memberCache.lastFetched = now;
-            } catch (error) {
-                console.error("Fetch failed:", error);
-                // If fetch fails, try to fallback to existing cache if available
-                if (!memberCache.data) return null;
+    //if cache is expired, fetch members from discord
+    if (!memberCache.userNames || (now - memberCache.lastFetched) > memberCache.TTL) {
+        try {
+            const members = await fetchEveryone(msg.guild);
+
+            // Update the cache
+            memberCache.userNames = members.map(m => m.user.username);
+            memberCache.lastFetched = now;
+        } catch (error) {
+            console.error("Fetch failed:", error);
+            // If fetch fails, fall back to the names from last time if there are any
+            if (!memberCache.userNames) {
+                await msg.channel.send('I could not get the list of members. Try again later.');
+                return;
             }
         }
-        const randomIndex = Math.floor(Math.random() * memberCache.userNames.length);
-        const randomUserName = memberCache.userNames[randomIndex];
-
-        msg.channel.send(randomUserName);
-    } catch (error) {
-        console.error('Failed to fetch members:', error);
     }
+    const randomIndex = Math.floor(Math.random() * memberCache.userNames.length);
+    await msg.channel.send(memberCache.userNames[randomIndex]);
 }
 
 async function setBigDog(msg){
     const bigDogName = msg.content.split(/\s+/)[1];
+    if (!bigDogName) {
+        await msg.reply('Tell me who it is, for example `!setbigdog brandtamos`.');
+        return;
+    }
+
     //expire big dog status in 7 days
     const bigDogExpires = (Math.floor(Date.now())) + (7 * 24 * 60 * 60 * 1000); 
 
     let bigDogObj = {bigDogName: bigDogName, bigDogExpires: bigDogExpires};
     await storage.set('bigDogOfTheWeek', bigDogObj);
 
-    msg.channel.send(bigDogName + ' is Big Dog of the Week');
+    await sendLong(msg.channel, bigDogName + ' is Big Dog of the Week');
 }
 
 async function getCurrentBigDog(msg){
     const currentBigDog = await storage.get('bigDogOfTheWeek');
-    if (typeof currentBigDog == 'undefined'){
-        msg.channel.send('There is not currently a Big Dog of the Week');
+    if (typeof currentBigDog == 'undefined' || currentBigDog.bigDogExpires < Date.now()){
+        await msg.channel.send('There is not currently a Big Dog of the Week');
     }
     else{
-        const currentTimestamp = new Date().getTime();
-        if(currentBigDog.bigDogExpires < currentTimestamp){
-            msg.channel.send('There is not currently a Big Dog of the Week');
-        }
-        else{
-            msg.channel.send('The current Big Dog of the Week is ' + currentBigDog.bigDogName);
-        }
+        await sendLong(msg.channel, 'The current Big Dog of the Week is ' + currentBigDog.bigDogName);
     }
-    
 }
 
 exports.pickRandomMember = pickRandomMember;

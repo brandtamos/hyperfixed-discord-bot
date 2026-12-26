@@ -48,8 +48,10 @@ The bot provides powerful bulk role management tools for server administrators.
 ```
 !addrole Member
 !addrole 123456789012345678
-!dryaddrole "New User"
+!dryaddrole New User
 ```
+
+The full member list comes from Discord, which hands it out once every 30 seconds. When two bulk commands follow each other quickly (`!dryaddrole` and then `!addrole`), the second one waits for its turn.
 
 ### Remove Role from All Members
 
@@ -116,3 +118,5 @@ The **MOD** role provides elevated permissions for bot administration.
 - Monitor console output for errors during bulk operations
 - Bot must have appropriate permissions to manage target roles
 - Bot cannot manage roles higher than its own highest role
+- MODs can only add or remove roles that are below their own highest role
+- Discord's audit log shows who asked for each change
