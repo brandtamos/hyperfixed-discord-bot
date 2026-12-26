@@ -84,6 +84,20 @@ describe('bully unit tests', () => {
         });
     });
 
+    it('should count every one of several messages at the same moment', async () => {
+        const stored = {};
+        const slowly = () => new Promise(resolve => setImmediate(resolve));
+        storage.getItem.mockImplementation(async key => { await slowly(); return structuredClone(stored[key]); });
+        storage.setItem.mockImplementation(async (key, value) => { await slowly(); stored[key] = structuredClone(value); });
+        await Promise.all(Array.from({ length: 5 }, () => bullyHasHappened(mockMsg, '!bully')));
+        expect(stored).toMatchObject({ bullyCount: 5, bullyLeaderboard: [{ userName: 'testuser', bullyCount: 5 }] });
+    });
+
+    it('should not cut a letter in half', async () => {
+        await bullyHasHappened(mockMsg, '!\u{1D41B}ully'); // a bold b, which takes two places in a JavaScript string
+        expect(mockMsg.channel.send.mock.calls[0][0].isWellFormed()).toBe(true);
+    });
+
     describe('getLeaderboard', () => {
         it('should show an empty leaderboard message', async () => {
             storage.getItem.mockResolvedValue(undefined);

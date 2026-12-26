@@ -18,6 +18,8 @@
 2. Click "Add Bot"
 3. Customize bot username and avatar if desired
 4. Copy the bot token (keep this secure!)
+5. Turn **Public Bot** off, so that only you can add the bot to a server. If the portal refuses, first set "Install Link" to "None" on the "Installation" page
+6. Turn **Server Members Intent** and **Message Content Intent** on. The bot can't log in without them
 
 ## Step 3: Configure Bot Permissions
 
@@ -30,9 +32,12 @@ The bot needs the following permissions:
 - **Add Reactions** - For reaction-based role assignment
 - **Read Message History** - To handle partial reactions
 - **Use External Emojis** - For custom pronoun emojis
+- **Create Public Threads** and **Send Messages in Threads** - For `!usersworole`
+
+Do not give it **Administrator** or **Mention Everyone**.
 
 ### Permission Integer
-Use permission integer: `268766272` for all required permissions.
+Use permission integer: `309506411584` for all required permissions.
 
 ## Step 4: Generate Invite Link
 
@@ -40,7 +45,7 @@ Use permission integer: `268766272` for all required permissions.
 2. Select scopes:
    - `bot`
    - `applications.commands` (for future slash commands)
-3. Select bot permissions (or use integer `268437504`)
+3. Select bot permissions (or use integer `309506411584`)
 4. Copy generated URL and open in browser
 5. Select your Discord server and authorize
 
@@ -50,6 +55,7 @@ Create `.env` file with:
 
 ```ini
 BOT_TOKEN=your_bot_token_here
+MOD_ROLE_ID=role_id_of_the_mod_role
 REACTION_CHANNEL_ID=channel_id_for_pronoun_reactions
 PRONOUN_REACTION_POST_ID=message_id_for_reactions
 ```
@@ -92,6 +98,7 @@ Create the following roles in your Discord server:
 | MOD | Allows command creation/removal |
 
 **Important**: Bot's role must be higher than pronoun roles in the role hierarchy.
+Keep it below your admin and staff roles: the bot can hand out every role that is below its own.
 
 ## Step 8: Test Bot
 

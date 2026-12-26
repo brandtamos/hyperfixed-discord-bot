@@ -139,8 +139,9 @@ A: Yes, but you'll need to modify the code. Search for command parsing logic in 
 ### Q: How do I update the bot?
 A: 1. Backup your `.env` file and `storage/` directory
 2. Pull latest changes from the repository
-3. Restart the bot
-4. Restore your configuration
+3. Install the matching dependencies: `npm ci`
+4. Compare your `.env` with `.env_example` and add the settings that are new, such as `MOD_ROLE_ID`
+5. Restart the bot, and look at its first lines of output: it says which settings are missing
 
 ## Performance & Limits
 

@@ -13,6 +13,9 @@ The bot listens to Discord events, parses commands, handles reactions, interacts
 ├── threadsManager.js     # Thread storage and persistence layer
 ├── commands.js           # Custom command system with standard and secret menu types
 ├── roletoall.js          # Bulk role management functionality
+├── members.js            # Full member list of the server, at the pace Discord allows
+├── send.js               # Splits long texts into messages that Discord accepts
+├── storage.js            # The only door to node-persist: one job at a time
 ├── package.json          # Project dependencies and scripts
 ├── jest.config.js        # Testing configuration
 ├── *.test.js             # Unit tests for each module
@@ -27,10 +30,12 @@ The bot listens to Discord events, parses commands, handles reactions, interacts
 - **Command Router**: Dispatches commands to appropriate handlers
 - **Permission System**: MOD role checking for administrative commands
 
-### Storage Layer (`node-persist`)
+### Storage Layer (`storage.js`, `node-persist`)
 - **Persistent Storage**: JSON-based storage in `./storage/` directory
 - **Data Types**: Custom commands, bully statistics, thread bookmarks, leaderboards
 - **Auto-initialization**: Storage directories created automatically on first run
+- **Safe writes**: The new content goes to a copy, which then takes the place of the old file. A crash, a power cut or a full disk can't leave half a file
+- **Damaged files**: Moved to `.<file>.damaged-<time>` and logged; the bot starts that value afresh
 
 ### Event Handlers (`index.js`)
 - **Message Events**: Command parsing, unit conversion, word corrections

@@ -75,7 +75,7 @@ The record for the longest amount of time brandtamos has not been bullied is 5 d
 ### Listing Bookmarked Threads
 **Syntax:** `!threads` (available to all users)
 
-Shows all bookmarked threads with descriptions and links.
+Shows the bookmarked threads that you can open, with descriptions and links. The answer goes to the channel where you ask, so ask about hidden threads in a hidden channel.
 
 ## Role Management Commands (MOD only)
 

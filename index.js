@@ -1,3 +1,5 @@
+'use strict';
+
 const { Client, GatewayIntentBits, messageLink, Partials, Options } = require('discord.js');
 
 //discord.js cache config. use this to keep virtual memory from ballooning out of control
@@ -5,14 +7,18 @@ const MESSAGE_CACHE_SIZE = 50;
 const MEMBER_CACHE_SIZE = 200;
 const SWEEP_INTERVAL = 3600;
 const MESSAGE_LIFETIME = 1800;
-const MAX_MESSAGE_LENGTH = 2000;
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent,
     GatewayIntentBits.GuildMembers,
     GatewayIntentBits.GuildMessageReactions],
-    partials: [Partials.Message, Partials.Channel, Partials.Reaction],
+    //without Partials.User, a removed reaction is ignored when the bot has not seen that user since it started
+    partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User],
+
+    //stored texts, thread names and user names end up in our messages, and none of them may ping anyone.
+    //the mod reminders and the Big Dog set their own rule
+    allowedMentions: { parse: [], repliedUser: true },
 
     //makecache options set hard limits on cache sizes
     makeCache: Options.cacheWithLimits({
@@ -43,7 +49,7 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds,
 });
 
 require('dotenv').config();
-const storage = require('node-persist');
+const storage = require('./storage.js');
 const bully = require('./bully.js');
 const threads = require('./threads.js');
 const timezone = require('./timezone.js');
@@ -55,8 +61,14 @@ const bigDogOfTheWeek = require('./bigDogOfTheWeek.js');
 const flightWx = require('./flightwx.js');
 const stats = require('./stats.js');
 const modReminders = require('./modReminders.js');
+const { MAX_MESSAGE_LENGTH, sendLong } = require('./send.js');
 
 const REACTION_CHANNEL_ID = process.env.REACTION_CHANNEL_ID;
+const MOD_ROLE_ID = process.env.MOD_ROLE_ID;
+
+if (!MOD_ROLE_ID) {
+  console.error('MOD_ROLE_ID is not set, so nobody can use the MOD commands.');
+}
 
 let EMOJI_TO_ROLES;
 try {
@@ -97,17 +109,9 @@ const wordToCorrectionMap = new Map([
     ['skateboard', 'skamtbord']
   ]);
 
-/**
- * Initializes the bot's persistent storage and loads existing commands
- * @async
- * @function
- * @returns {Promise<void>}
- */
-const start = async function(){
-    await storage.init({dir: 'storage'});
-
-}
-start();
+//one failed request to Discord must never take the bot down
+client.on('error', error => console.error('Discord client error:', error));
+process.on('unhandledRejection', error => console.error('Unhandled rejection:', error));
 
 /**
  * Checks if a command matches the bully pattern (!*ully)
@@ -121,18 +125,41 @@ function isBullyCommand(command) {
 //listen for messages
 client.on("messageCreate", async msg => {
 
-    // ignore messages from bots, including self
-    if (msg.author.bot) return;
+    // ignore messages from bots, including self, and Discord's own notices,
+    // which carry text like a new thread's title in the name of the member who made it
+    if (msg.author.bot || msg.system) return;
 
+    // there is one set of commands, threads and counters, so other servers must stay out of it
+    if (!isHomeServer(msg.guild)) return;
+
+    // checked before the first await, because the small member cache may drop the author while we wait
+    const isMod = userIsMod(msg);
+
+    try {
+        await handleMessage(msg, isMod);
+    } catch (error) {
+        console.error('Failed to handle a message:', error);
+        // a MOD should know that a command failed, but this answer can fail for the same reason
+        if (isMod) await msg.reply('Sorry, that did not work. The reason is in my log.').catch(() => {});
+    }
+});
+
+/**
+ * Runs everything a message asks for
+ * @async
+ * @param {import('discord.js').Message} msg - Discord message object
+ * @param {boolean} isMod - Whether the author may use the MOD commands
+ */
+async function handleMessage(msg, isMod){
     /*
      * catches any units setup for conversion through 
      * conversion.js and converts them
      */
-    convertUnits(msg);
+    await convertUnits(msg);
 
     const command = msg.content.split(/\s+/)[0].toLowerCase();
 
-    commands.checkForCommand(msg, command);
+    await commands.checkForCommand(msg, command);
 
     // track usage of recognized built-in commands
     if(BUILTIN_COMMANDS.has(command)){
@@ -141,108 +168,84 @@ client.on("messageCreate", async msg => {
 
     if(isBullyCommand(command)){
         // switch doesn't deal well with wildcard matching so first check for a *ully command
-        stats.recordCommand(command);
+        // counted under one name: there are far too many letters to count each variant
+        stats.recordCommand("!*ully");
         await bully.bullyHasHappened(msg, command);
         return;
     }
 
     switch(command){
         case "!help":
-            postHelp(msg);
+            await postHelp(msg);
             break;
         case "!secretmenu":
-            postSecretMenu(msg);
+            await postSecretMenu(msg);
             break;
         case "!bullyleaderboard":
-            bully.getLeaderboard(msg);
+            await bully.getLeaderboard(msg);
             break;
         case "!time":
-            timezone.now(msg);
+            await timezone.now(msg);
             break;
         case "!addcommand":
-            if(userIsMod(msg)) await commands.addCommand(msg, commands.CommandType.STANDARD);
+            if(isMod) await commands.addCommand(msg, commands.CommandType.STANDARD);
             break;
         case "!removecommand":
-            if(userIsMod(msg)) await commands.removeCommand(msg, commands.CommandType.STANDARD);
+            if(isMod) await commands.removeCommand(msg, commands.CommandType.STANDARD);
             break;
         case "!addsecretmenucommand":
-            if(userIsMod(msg)) await commands.addCommand(msg, commands.CommandType.SECRETMENU);
+            if(isMod) await commands.addCommand(msg, commands.CommandType.SECRETMENU);
             break;
         case "!removesecretmenucommand":
-            if(userIsMod(msg)) await commands.removeCommand(msg, commands.CommandType.SECRETMENU);
+            if(isMod) await commands.removeCommand(msg, commands.CommandType.SECRETMENU);
             break;
         case "!addthread":
-            if(userIsMod(msg)) await threads.add(msg);
+            if(isMod) await threads.add(msg);
             break;
         case "!removethread":
-            if(userIsMod(msg)) await threads.remove(msg);
+            if(isMod) await threads.remove(msg);
             break;
         case "!threads":
-            threads.list(msg);
+            await threads.list(msg);
             break;
         case "!dryaddrole":
-            if(userIsMod(msg)) {
-                role = roletoall.getRoleFromCommand(msg);
-                await roletoall.addRoleToAllCommand(msg, role, false);
-            }
+            if(isMod) await roletoall.addRoleToAllCommand(msg, roletoall.getRoleFromCommand(msg), false);
             break;
         case "!addrole":
-            if(userIsMod(msg)) {
-                role = roletoall.getRoleFromCommand(msg);
-                await roletoall.addRoleToAllCommand(msg, role, true);
-            }
+            if(isMod) await roletoall.addRoleToAllCommand(msg, roletoall.getRoleFromCommand(msg), true);
             break;
         case "!dryremoverole":
-            if(userIsMod(msg)) {
-                role = roletoall.getRoleFromCommand(msg);
-                await roletoall.removeRoleFromAllCommand(msg, role, false);
-            }
+            if(isMod) await roletoall.removeRoleFromAllCommand(msg, roletoall.getRoleFromCommand(msg), false);
             break;
         case "!removerole":
-            if(userIsMod(msg)) {
-                role = roletoall.getRoleFromCommand(msg);
-                await roletoall.removeRoleFromAllCommand(msg, role, true);
-            }
+            if(isMod) await roletoall.removeRoleFromAllCommand(msg, roletoall.getRoleFromCommand(msg), true);
             break;
         case "!usersworole":
-            if(userIsMod(msg)) {
-                role = roletoall.getRoleFromCommand(msg);
-                await roletoall.listUsersWithoutRoleCommand(msg, role); 
-            }
+            if(isMod) await roletoall.listUsersWithoutRoleCommand(msg, roletoall.getRoleFromCommand(msg));
             break;
         case "!botsay":
-            if(userIsMod(msg)){
-                sentience.botSay(msg, client);
-            }
+            if(isMod) await sentience.botSay(msg);
             break;
         case "!botreact":
-            if(userIsMod(msg)){
-                sentience.botReact(msg, client);
-            }
+            if(isMod) await sentience.botReact(msg);
             break;
         case "!pickbigdog":
-            if(userIsMod(msg)){
-                bigDogOfTheWeek.pickRandomMember(msg);
-            }
+            if(isMod) await bigDogOfTheWeek.pickRandomMember(msg);
             break;
         case "!setbigdog":
-            if(userIsMod(msg)){
-                bigDogOfTheWeek.setBigDog(msg);
-            }
+            if(isMod) await bigDogOfTheWeek.setBigDog(msg);
             break;
         case "!bigdog":
-            bigDogOfTheWeek.getCurrentBigDog(msg);
+            await bigDogOfTheWeek.getCurrentBigDog(msg);
             break;
         case "!commandstats":
-            if(userIsMod(msg)){
-                msg.channel.send(stats.formatStats());
-            }
+            if(isMod) await sendLong(msg.channel, stats.formatStats());
             break;
         case "!metar":
-            flightWx.wx("metar", msg);
+            await flightWx.wx("metar", msg);
             break;
         case "!taf":
-            flightWx.wx("taf", msg);
+            await flightWx.wx("taf", msg);
             break;
         default:
             break;
@@ -253,16 +256,27 @@ client.on("messageCreate", async msg => {
     for(const match of msg.content.matchAll(regex)){
         correctionResponse += `*${wordToCorrectionMap.get(match[1].toLowerCase())}\n`;
     }
-    if(correctionResponse){
-        msg.channel.send(correctionResponse)
+    await autoReply(msg, correctionResponse);
+}
+
+/**
+ * Answers a message that did not ask for an answer. One message in is at most one message out,
+ * so a wall of units or corrections that does not fit gets no answer at all.
+ * @async
+ * @param {import('discord.js').Message} msg - Discord message object
+ * @param {string} text - The answer, may be empty
+ */
+async function autoReply(msg, text){
+    if(text.length > 0 && text.length <= MAX_MESSAGE_LENGTH){
+        await msg.channel.send(text);
     }
-});
+}
 
 /**
  * Displays help message with all available commands including custom ones
  * @param {import('discord.js').Message} msg - Discord message object
  */
-function postHelp(msg){
+async function postHelp(msg){
     let response = '`!help` - display this message\n' +
         '`!time` - show the current time in Hyperfixed population centers\n'+
         '`!threads` - shows all bookmarked threads on the server\n'+
@@ -275,14 +289,14 @@ function postHelp(msg){
         let newHelpLine = "`" + command.command + "` - " + command.description + "\n";
         response = response + newHelpLine;
     });
-    msg.channel.send(response);
+    await sendLong(msg.channel, response);
 }
 
 /**
  * Displays the secret menu commands
  * @param {import('discord.js').Message} msg - Discord message object
  */
-function postSecretMenu(msg){
+async function postSecretMenu(msg){
 
     let response = '`!bully` - use this any time brandtamos is bullied\n' +
         '`!bullyleaderboard` - show the current bullying leaderboard\n' +
@@ -291,110 +305,83 @@ function postSecretMenu(msg){
     let secretMenuCommands = commands.getSecretMenuCommands();
     secretMenuCommands.forEach((command) => {
         let newSecretMenuLine = "`" + command.command + "` - " + command.description + "\n";
-        if ((response.length + newSecretMenuLine.length) >= MAX_MESSAGE_LENGTH) {
-            msg.channel.send(response);
-            response = '';
-        }
         response = response + newSecretMenuLine;
     });
+    await sendLong(msg.channel, response);
+}
 
-    if (response.length > 0) {
-        msg.channel.send(response);
-    }
+/**
+ * Checks if this is our own server: the one that has the MOD role
+ * The server's own ID does not count: that is the @everyone role, and would make every member a MOD
+ * @param {import('discord.js').Guild} guild - Discord server
+ * @returns {boolean} True for our own server, or when no MOD role is configured
+ */
+function isHomeServer(guild){
+    return !MOD_ROLE_ID || (MOD_ROLE_ID !== guild.id && guild.roles.cache.has(MOD_ROLE_ID));
 }
 
 /**
  * Checks if the user has MOD role permissions
+ * Looks for the role by ID: anyone can make a role called "MOD" in a server of their own
  * @param {import('discord.js').Message} msg - Discord message object
  * @returns {boolean} True if user has MOD role
  */
 function userIsMod(msg){
-    return msg.member.roles.cache.find(r => r.name === "MOD")
+    return Boolean(MOD_ROLE_ID) && msg.member.roles.cache.has(MOD_ROLE_ID);
 }
 
-function convertUnits(msg){
+async function convertUnits(msg){
   try {
     const messageText = msg.content;
     const responseMessage = conversion.make(messageText);
 
-    if(responseMessage.length > 0) {
-      msg.channel.send(responseMessage);
-    }
+    await autoReply(msg, responseMessage);
   }
   catch(error) {
-    console.error('Unit conversion failed');
+    console.error('Unit conversion failed:', error);
     return;
   }
 }
 
+/**
+ * Gives or takes the role that belongs to a reaction on one of our tracked messages
+ * @async
+ * @param {import('discord.js').MessageReaction} reaction
+ * @param {import('discord.js').User} user
+ * @param {'add'|'remove'} action
+ */
+async function changeReactionRole(reaction, user, action){
+    // message ID and emoji name are always there, also when the bot does not have the message in its cache
+    const roleId = EMOJI_TO_ROLES.get(reaction.message.id)?.get(reaction.emoji.name);
+    if (!roleId) return;
+
+    try {
+        const member = await reaction.message.guild.members.fetch(user.id);
+        await member.roles[action](roleId);
+        console.log(`${member.user.tag} ${action} ${reaction.emoji.name}`);
+    } catch (error) {
+        console.error(`Failed to ${action} the role for ${reaction.emoji.name}:`, error);
+    }
+}
+
+client.once('ready', () => {
+    if (!client.guilds.cache.some(isHomeServer)) {
+        console.error(`None of my servers has a role with the ID ${MOD_ROLE_ID}, so I ignore every message. Check MOD_ROLE_ID.`);
+    }
+});
+
 //read message reactions
-client.on('messageReactionAdd', async (reaction, user) => {
-    // Handle partials
-    if (reaction.partial) {
-        try {
-            await reaction.fetch();
-        } catch (error) {
-            console.error('Failed to fetch reaction:', error);
-            return;
-        }
-    }
+client.on('messageReactionAdd', (reaction, user) => changeReactionRole(reaction, user, 'add'));
+client.on('messageReactionRemove', (reaction, user) => changeReactionRole(reaction, user, 'remove'));
 
-  if (EMOJI_TO_ROLES.size !== 0) {
-      if (EMOJI_TO_ROLES.has(reaction.message.id)) {
-        const emojiToRoleMap = EMOJI_TO_ROLES.get(reaction.message.id);
-
-        console.log(`${user.tag} added ${reaction.emoji.name}`);
-
-        if(emojiToRoleMap.has(reaction.emoji.name)){
-          let roleId = emojiToRoleMap.get(reaction.emoji.name);
-
-          const guild = reaction.message.guild;
-          const member = await guild.members.fetch(user.id);
-
-          await member.roles.add(roleId).catch(console.error);
-        }
-      }
-    }
-});
-
-client.on('messageReactionRemove', async (reaction, user) => {
-    if (reaction.partial) {
-        try {
-            await reaction.fetch();
-        } catch (error) {
-            console.error('Failed to fetch reaction:', error);
-            return;
-        }
-    }
-
-   if (EMOJI_TO_ROLES.size !== 0) {
-       if (EMOJI_TO_ROLES.has(reaction.message.id)) {
-         const emojiToRoleMap = EMOJI_TO_ROLES.get(reaction.message.id);
-         
-         console.log(`${user.tag} removed ${reaction.emoji.name}`);
-
-         if(emojiToRoleMap.has(reaction.emoji.name)){
-           let roleId = emojiToRoleMap.get(reaction.emoji.name);
-
-           const guild = reaction.message.guild;
-           const member = await guild.members.fetch(user.id);
-
-           await member.roles.remove(roleId).catch(console.error);
-         }
-       }
-     }
-});
-
-//setting up posts to track reactions on
+//check at startup that the posts to track reactions on can be found
 if (EMOJI_TO_ROLES.size !== 0) {
   client.once('ready', async () => {
-    const channel = await client.channels.fetch(REACTION_CHANNEL_ID);
-    const trackedMessages = [];
-    for (const [messageId, emojiToRoleMap] of EMOJI_TO_ROLES) {
+    for (const messageId of EMOJI_TO_ROLES.keys()) {
       try {
+        const channel = await client.channels.fetch(REACTION_CHANNEL_ID);
         const trackedMessage = await channel.messages.fetch(messageId); 
         console.log(`Tracking reactions on message: ${trackedMessage.id}`)
-        trackedMessages.push(trackedMessage);
       } catch (err) {
         console.error(`Failed to fetch message ${messageId}:`, err.message); 
       }
@@ -405,28 +392,38 @@ if (EMOJI_TO_ROLES.size !== 0) {
 
 client.login(process.env.BOT_TOKEN).catch(err => {
     console.error(err);
-    process.exit();
+    process.exit(1);
 });
 
-process.on("exit",  () => {
-    console.log('destroying bot client');
-    client.destroy();
-});
+//let the changes in progress reach the disk first
+for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.once(signal, async () => {
+        console.log('destroying bot client');
+        await client.destroy();
+        await storage.idle();
+        process.exit(0);
+    });
+}
 
 
 
 client.once('ready', async () => {
-  const reminderChannel = await client.channels.fetch(process.env.MODREMINDERS_CHANNEL_ID);
-  const responseChannel = await client.channels.fetch(process.env.MODREMINDER_RESPONSE_CHANNEL_ID);
-  
+  const { MODREMINDERS_CHANNEL_ID, MODREMINDER_RESPONSE_CHANNEL_ID } = process.env;
+  if (!MODREMINDERS_CHANNEL_ID || !MODREMINDER_RESPONSE_CHANNEL_ID) {
+    console.log('MODREMINDERS_CHANNEL_ID and MODREMINDER_RESPONSE_CHANNEL_ID are not both set, so there are no mod reminders.');
+    return;
+  }
+
   async function loop() {
-    let now = new Date();
-    modReminders.loop(reminderChannel, responseChannel);
-    now = new Date();                  // allow for time passing
-    let delay = 60000 - (now % 60000);     
-    setTimeout(loop, delay);
+    try {
+      const reminderChannel = await client.channels.fetch(MODREMINDERS_CHANNEL_ID);
+      const responseChannel = await client.channels.fetch(MODREMINDER_RESPONSE_CHANNEL_ID);
+      await modReminders.loop(reminderChannel, responseChannel);
+    } catch (error) {
+      console.error('Mod reminders failed, trying again in a minute:', error);
+    }
+    setTimeout(loop, 60000 - (Date.now() % 60000));
   }
 
   loop();
 });
-

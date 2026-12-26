@@ -16,7 +16,7 @@ If you encounter errors:
 > **Tip:** Ensure your environment variables are correctly set. See [Configuration Guide](configuration.md) for details.
 
 ## Prerequisites
-- Node.js 16+ installed
+- Node.js 22+ installed (older versions no longer get security updates)
 - Discord bot token (see [Discord Setup Guide](discord-setup.md))
 - Administrator permissions on your Discord server
 

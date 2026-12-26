@@ -25,14 +25,8 @@ function generateTimezoneString(rightAboutNow) {
 }
 
 async function now(msg){
-  try {
-    const rightAboutNow = DateTime.now()
-    const responseMessage = generateTimezoneString(rightAboutNow);
-    msg.channel.send(responseMessage);
-  }
-  catch(error){
-    console.error(error);
-  }
+  const rightAboutNow = DateTime.now()
+  await msg.channel.send(generateTimezoneString(rightAboutNow));
 }
 
 exports.now = now;

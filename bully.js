@@ -1,10 +1,7 @@
-const storage = require('node-persist');
+'use strict';
 
-//async start functions
-const start = async function(){
-  await storage.init({dir: 'storage'});
-}
-start();
+const storage = require('./storage.js');
+const { sendLong } = require('./send.js');
 
 /**
  * Calculates time since last bully event and updates timestamp
@@ -12,17 +9,18 @@ start();
  * @returns {Promise<number>} Time difference in milliseconds
  */
 async function getTimeSinceLastBully() {
-    let lastBullyTime = await storage.getItem("lastBullyTime");
     const currentTimestamp = new Date().getTime();
+    let timeSinceLastBully = 0;
 
-    // Handle NaN bullys (e.g., first run).
-    if (isNaN(lastBullyTime)) {
-        lastBullyTime = currentTimestamp;
-    }
+    await storage.update("lastBullyTime", lastBullyTime => {
+        // Handle NaN bullys (e.g., first run).
+        if (!isNaN(lastBullyTime)) {
+            timeSinceLastBully = currentTimestamp - lastBullyTime;
+        }
+        return currentTimestamp;
+    });
 
-    await storage.setItem("lastBullyTime", currentTimestamp);
-
-    return currentTimestamp - lastBullyTime;
+    return timeSinceLastBully;
 }
 
 /**
@@ -31,76 +29,42 @@ async function getTimeSinceLastBully() {
  * @returns {Promise<number>} New bully count
  */
 async function incrementAndGetBullyCount() {
-    let bullyCount = await storage.getItem("bullyCount");
-
     // Handle NaN bullys (e.g., first run).
-    if (isNaN(bullyCount)) {
-        bullyCount = 0;
-    }
-
-    const newBullyCount = bullyCount + 1;
-    await storage.setItem("bullyCount", newBullyCount);
-
-    return newBullyCount;
+    return storage.update("bullyCount", bullyCount => (isNaN(bullyCount) ? 0 : bullyCount) + 1);
 }
 
 async function updateLeaderboard(bullierName){
-    const storedLeaderboard = await storage.getItem("bullyLeaderboard");
-
-    if (typeof storedLeaderboard != 'undefined'){
-        let leaderBoard = storedLeaderboard;
-        let leaderBoardEntry = leaderBoard.find(entry => entry.userName == bullierName);
+    await storage.update("bullyLeaderboard", (leaderBoard = []) => {
+        const leaderBoardEntry = leaderBoard.find(entry => entry.userName == bullierName);
         if(leaderBoardEntry){
             //increment bully count for user
             leaderBoardEntry.bullyCount++;
-
-            //replace user's leaderboard entry
-            const updateLeaderboard = leaderBoard.map( entry => {
-                if(entry.userName == bullierName){
-                    return leaderBoardEntry;
-                }
-                return entry;
-            });
-            await storage.setItem("bullyLeaderboard", updateLeaderboard);
         }
         else{
             //new bullier! add them to the leaderboard array
-            const newLeaderboardEntry = {userName: bullierName, bullyCount: 1}
-            leaderBoard.push(newLeaderboardEntry);
-            await storage.setItem("bullyLeaderboard", leaderBoard);
+            leaderBoard.push({userName: bullierName, bullyCount: 1});
         }
-    }
-    else{
-        let leaderBoard = [];
-        let newLeaderEntry = {userName: bullierName, bullyCount: 1}
-        leaderBoard.push(newLeaderEntry);
-        await storage.setItem("bullyLeaderboard", leaderBoard);
-    }
+        return leaderBoard;
+    });
 }
 
 async function getLeaderboard(msg){
-    try{
-        const storedLeaderboard = await storage.getItem("bullyLeaderboard");
+    const storedLeaderboard = await storage.get("bullyLeaderboard");
 
-        //handle an empty leaderboard
-        if (typeof storedLeaderboard == 'undefined'){
-            msg.channel.send('Nobody has bullied yet!');
-            return;
-        }
-
-        const sortedLeaderboard = storedLeaderboard.sort((a, b) => b.bullyCount - a.bullyCount);
-
-        let responseMessage = '>>> '; //this sets a block quote in markdown
-        sortedLeaderboard.forEach(element => {
-            responseMessage = responseMessage + '`' + element.userName + '`: `' + element.bullyCount + '`\n';
-        });
-
-        msg.channel.send(responseMessage);
+    //handle an empty leaderboard
+    if (typeof storedLeaderboard == 'undefined'){
+        await msg.channel.send('Nobody has bullied yet!');
+        return;
     }
-    catch(error){
-        console.error(error);
-    }
-    
+
+    const sortedLeaderboard = storedLeaderboard.sort((a, b) => b.bullyCount - a.bullyCount);
+
+    let responseMessage = '>>> '; //this sets a block quote in markdown
+    sortedLeaderboard.forEach(element => {
+        responseMessage = responseMessage + '`' + element.userName + '`: `' + element.bullyCount + '`\n';
+    });
+
+    await sendLong(msg.channel, responseMessage);
 }
 
 /**
@@ -110,18 +74,8 @@ async function getLeaderboard(msg){
  * @returns {Promise<number>} Current record time in milliseconds
  */
 async function getAndSetBullyRecord(diffTime) {
-    let bullyRecord = await storage.getItem("bullyRecord");
-
     // Handle NaN bullys (e.g., first run).
-    if (isNaN(bullyRecord)) {
-        bullyRecord = 0;
-    }
-
-    if (diffTime > bullyRecord) {
-        await storage.setItem("bullyRecord", diffTime);
-        return diffTime;
-    }
-    return bullyRecord;
+    return storage.update("bullyRecord", bullyRecord => Math.max(isNaN(bullyRecord) ? 0 : bullyRecord, diffTime));
 }
 
 /**
@@ -148,9 +102,9 @@ async function bullyHasHappened(msg, command){
     //update leaderboard count
     await updateLeaderboard(msg.author.username);
 
-    const ch = command.charAt(1).toLowerCase();
+    const ch = [...command][1].toLowerCase(); //not charAt(1), which cuts letters like 𝐛 in half
     const bullyMsg = `${ch.toUpperCase()}enevolent moderator **${ch}randtamos** has ${ch}een ${ch}ullied.\n\nIt has ${ch}een **${dayDiff} days, ${hours} hours, ${minutes} minutes and ${seconds} seconds** since **${ch}randtamos** was last ${ch}ullied.\n\n**${ch}randtamos** has ${ch}een ${ch}ullied a total of **${newBullyCount} times**.\n\nThe record for the longest amount of time **${ch}randtamos** has not ${ch}een ${ch}ullied is **${recordDays} days, ${recordHours} hours, ${recordMinutes} minutes and ${recordSeconds} seconds**.`
-    msg.channel.send(bullyMsg);
+    await msg.channel.send(bullyMsg);
 }
 
 exports.bullyHasHappened = bullyHasHappened;

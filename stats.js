@@ -1,4 +1,6 @@
-const storage = require('node-persist');
+'use strict';
+
+const storage = require('./storage.js');
 
 /** @type {Object<string, number>} In-memory map of command -> usage count */
 let commandStats = {};
@@ -11,22 +13,18 @@ const STORAGE_KEY = 'commandStats';
  * @returns {Promise<Object<string, number>>} The loaded stats object
  */
 async function loadStats(){
-    let storedStats = await storage.getItem(STORAGE_KEY);
+    let storedStats = await storage.get(STORAGE_KEY);
     commandStats = (typeof storedStats != 'undefined') ? storedStats : {};
     return commandStats;
 }
 
 /*
- * Shared readiness promise. node-persist does not expose getItem/setItem
- * until init() has resolved, so every storage access below awaits this
- * first to avoid "storage.setItem is not a function" race conditions.
+ * Shared readiness promise: nothing may be counted before the stored
+ * counts are loaded, or the first write would replace them.
+ * It stays rejected when loading fails, for the same reason.
  */
-const ready = (async () => {
-    await storage.init({dir: 'storage'});
-    await loadStats();
-})().catch(err => {
-    console.error('Failed to initialize stats storage:', err);
-});
+const ready = loadStats();
+ready.catch(err => console.error('Failed to load the command stats:', err));
 
 /**
  * Increments the usage counter for a command and persists it.
@@ -43,7 +41,7 @@ async function recordCommand(command){
     try {
         await ready;
         commandStats[command] = (commandStats[command] || 0) + 1;
-        await storage.setItem(STORAGE_KEY, commandStats);
+        await storage.set(STORAGE_KEY, commandStats);
     } catch (err) {
         console.error('Failed to record command stat:', err);
     }

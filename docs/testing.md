@@ -7,9 +7,20 @@ The bot includes comprehensive unit tests to ensure functionality works correctl
 Each major module has corresponding test files:
 
 ```
+├── bigDogOfTheWeek.test.js # Tests for the Big Dog of the Week
 ├── bully.test.js         # Tests for bully tracking system
+├── commands.test.js      # Tests for custom commands
 ├── conversion.test.js    # Tests for unit conversion functionality  
+├── flightwx.test.js      # Tests for airport weather
 ├── index.test.js         # Tests for main bot logic
+├── index.security.test.js # Tests for who may do what, and for surviving refused messages
+├── members.test.js      # Tests for asking for the member list at the pace Discord allows
+├── modReminders.test.js  # Tests for the daily mod reminders
+├── roletoall.test.js     # Tests for bulk role commands
+├── send.test.js          # Tests for splitting long messages
+├── sentience.test.js     # Tests for !botsay and !botreact
+├── stats.test.js         # Tests for command usage stats
+├── storage.test.js       # Tests for saving data, with real files
 ├── threads.test.js       # Tests for thread bookmarking
 ├── threadsManager.test.js # Tests for thread storage management
 ├── timezone.test.js      # Tests for timezone display
