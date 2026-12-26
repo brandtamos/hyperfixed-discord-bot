@@ -223,10 +223,10 @@ async function handleMessage(msg, isMod){
             if(isMod) await roletoall.listUsersWithoutRoleCommand(msg, roletoall.getRoleFromCommand(msg));
             break;
         case "!botsay":
-            if(isMod) await sentience.botSay(msg, client);
+            if(isMod) await sentience.botSay(msg);
             break;
         case "!botreact":
-            if(isMod) await sentience.botReact(msg, client);
+            if(isMod) await sentience.botReact(msg);
             break;
         case "!pickbigdog":
             if(isMod) await bigDogOfTheWeek.pickRandomMember(msg);
