@@ -39,6 +39,11 @@ async function changeRoleForAll(msg, roleInput, action, forReal) {
     await msg.channel.send(`Something went wrong, failed to ${action} role. Make sure that \`${roleInput}\` is a role.`);
     return;
   }
+  if (role.id === msg.guild.id) {
+    // every request to change it would be refused, one for each member
+    await msg.channel.send(`I can't ${action} \`${role.name}\`: every member has it, and nobody can lose it.`);
+    return;
+  }
   if (!await callerOutranks(msg, role)) {
     await msg.channel.send(`You can only ${action} roles that are below your own highest role, and \`${role.name}\` is not.`);
     return;

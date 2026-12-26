@@ -163,6 +163,15 @@ describe('bulk role commands', () => {
             await roletoall.removeRoleFromAllCommand(message('!removerole admin'), 'admin', true);
             expect(having('admin')).toEqual(['boss']);
         });
+
+        it('should refuse @everyone, which nobody can lose', async () => {
+            makeGuild({ mod1: ['mod'], a: [], b: [] });
+            guild.id = 'everyone'; // on Discord, the @everyone role has the ID of its server
+            const msg = message('!removerole everyone');
+            await roletoall.removeRoleFromAllCommand(msg, 'everyone', true);
+            expect(guild.members.cache.get('a').roles.remove).not.toHaveBeenCalled();
+            expect(sentText(msg)).toMatch(/every member has it/);
+        });
     });
 
     describe('listUsersWithoutRoleCommand', () => {
