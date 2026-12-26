@@ -2,13 +2,20 @@
 
 const { fetchEveryone } = require('./members.js');
 const storage = require('./storage.js');
-const { sendLong } = require('./send.js');
+const { splitMessage } = require('./send.js');
 
 const memberCache = {
     userNames: null,
     lastFetched: 0,
     TTL: 5 * 60 * 1000 // 5 minutes in milliseconds
 };
+
+/** Unlike our other messages, these may ping the person they name. Roles and @everyone stay quiet. */
+async function announce(channel, text) {
+    for (const content of splitMessage(text)) {
+        await channel.send({ content, allowedMentions: { parse: ['users'] } });
+    }
+}
 
 async function pickRandomMember(msg) {
     const now = Date.now();
@@ -47,7 +54,7 @@ async function setBigDog(msg){
     let bigDogObj = {bigDogName: bigDogName, bigDogExpires: bigDogExpires};
     await storage.set('bigDogOfTheWeek', bigDogObj);
 
-    await sendLong(msg.channel, bigDogName + ' is Big Dog of the Week');
+    await announce(msg.channel, bigDogName + ' is Big Dog of the Week');
 }
 
 async function getCurrentBigDog(msg){
@@ -56,7 +63,7 @@ async function getCurrentBigDog(msg){
         await msg.channel.send('There is not currently a Big Dog of the Week');
     }
     else{
-        await sendLong(msg.channel, 'The current Big Dog of the Week is ' + currentBigDog.bigDogName);
+        await announce(msg.channel, 'The current Big Dog of the Week is ' + currentBigDog.bigDogName);
     }
 }
 

@@ -16,7 +16,8 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds,
     //without Partials.User, a removed reaction is ignored when the bot has not seen that user since it started
     partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User],
 
-    //stored texts, thread names and user names end up in our messages, and none of them may ping anyone
+    //stored texts, thread names and user names end up in our messages, and none of them may ping anyone.
+    //the mod reminders and the Big Dog set their own rule
     allowedMentions: { parse: [], repliedUser: true },
 
     //makecache options set hard limits on cache sizes

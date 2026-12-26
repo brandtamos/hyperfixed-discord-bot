@@ -15,6 +15,8 @@ describe('big dog of the week', () => {
     let msg;
 
     const members = (...names) => names.map(username => ({ user: { username } }));
+    // the Big Dog is tagged, so these messages may ping people (not roles or @everyone)
+    const tagging = content => ({ content, allowedMentions: { parse: ['users'] } });
 
     beforeEach(async () => {
         jest.resetModules(); // the module remembers names between calls
@@ -69,13 +71,17 @@ describe('big dog of the week', () => {
         it('should remember the big dog for 7 days', async () => {
             msg.content = '!setbigdog rex';
             await bigDog.setBigDog(msg);
-            expect(msg.channel.send).toHaveBeenLastCalledWith('rex is Big Dog of the Week');
+            expect(msg.channel.send).toHaveBeenLastCalledWith(tagging('rex is Big Dog of the Week'));
 
             jest.setSystemTime(NOW + 7 * DAY);
             await bigDog.getCurrentBigDog(msg);
-            expect(msg.channel.send).toHaveBeenLastCalledWith('The current Big Dog of the Week is rex');
+            expect(msg.channel.send).toHaveBeenLastCalledWith(tagging('The current Big Dog of the Week is rex'));
 
-            jest.setSystemTime(NOW + 7 * DAY + 1);
+            msg.content = '!setbigdog <@123456789012345678>';
+            await bigDog.setBigDog(msg);
+            expect(msg.channel.send).toHaveBeenLastCalledWith(tagging('<@123456789012345678> is Big Dog of the Week'));
+
+            jest.setSystemTime(NOW + 14 * DAY + 1);
             await bigDog.getCurrentBigDog(msg);
             expect(msg.channel.send).toHaveBeenLastCalledWith('There is not currently a Big Dog of the Week');
         });
@@ -84,7 +90,7 @@ describe('big dog of the week', () => {
             msg.content = `!setbigdog ${'x'.repeat(1989)}`;
             await bigDog.setBigDog(msg);
             await bigDog.getCurrentBigDog(msg);
-            const sent = msg.channel.send.mock.calls.map(([text]) => text);
+            const sent = msg.channel.send.mock.calls.map(([message]) => message.content);
             expect(sent.every(text => text.length <= 2000)).toBe(true);
             expect(sent.join('')).toBe(`${'x'.repeat(1989)} is Big Dog of the WeekThe current Big Dog of the Week is ${'x'.repeat(1989)}`);
         });
